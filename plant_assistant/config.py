@@ -9,6 +9,15 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+# Two deployment profiles: original GCP stack or independent low-cost hosting.
+PROFILE = os.getenv("PLANTDESK_PROFILE", "gcp").strip().lower()
+STORAGE_BACKEND = os.getenv("STORAGE_BACKEND", "local" if PROFILE == "community" else "gcs").strip().lower()
+LLM_PROVIDER = os.getenv("LLM_PROVIDER", "groq" if PROFILE == "community" else "vertex_ai").strip().lower()
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+FALLBACK_PROVIDER = os.getenv("FALLBACK_PROVIDER", ("gemini" if GEMINI_API_KEY else "groq") if PROFILE == "community" else "groq").strip().lower()
+QDRANT_MODE = os.getenv("QDRANT_MODE", "cloud").strip().lower()
+MAX_SESSION_QUESTIONS = int(os.getenv("MAX_SESSION_QUESTIONS", "25"))
+
 ## GCP
 
 PROJECT_ID = os.getenv("PROJECT_ID")
@@ -58,13 +67,13 @@ ALLOWED_USER_EMAILS = {
 # the variable in .env (local) or the Cloud Run service config (deployed).
 
 # Vertex AI model; configurable to accommodate provider retirement dates.
-LLM_MODEL_NAME = os.getenv("LLM_MODEL_NAME", "gemini-3.5-flash-lite")
+LLM_MODEL_NAME = os.getenv("LLM_MODEL_NAME", "openai/gpt-oss-20b" if LLM_PROVIDER == "groq" else "gemini-3.5-flash-lite")
 
 # Fallback model — served by Groq if the Vertex Gemini call errors (see
 # plant_assistant/llm.py's LiteLLM Router). llm.py prefixes this with "groq/".
 # Needs GROQ_API_KEY set; without it the primary still works, the fallback
 # just can't fire.
-FALLBACK_MODEL_NAME = os.getenv("FALLBACK_MODEL_NAME", "openai/gpt-oss-20b")
+FALLBACK_MODEL_NAME = os.getenv("FALLBACK_MODEL_NAME", "gemini-3.5-flash-lite" if FALLBACK_PROVIDER == "gemini" else ("llama-3.3-70b-versatile" if LLM_PROVIDER == "groq" else "openai/gpt-oss-20b"))
 
 # jina-embeddings-v2-base-en: 768-dim, English. This is what the existing
 # Qdrant collections were built with — changing it changes the vector
@@ -111,7 +120,7 @@ RELEVANCE_THRESHOLD = 0.35
 
 ## RELIABILITY — input/output safety guardrail (Model Armor)
 
-GUARDRAIL_PROVIDER = os.getenv("GUARDRAIL_PROVIDER", "model_armor")  # "model_armor" | "gemini_lite" | "none"
+GUARDRAIL_PROVIDER = os.getenv("GUARDRAIL_PROVIDER", "llm" if PROFILE == "community" else "model_armor")  # "model_armor" | "gemini_lite" | "none"
 MODEL_ARMOR_LOCATION = os.getenv("MODEL_ARMOR_LOCATION", "us-central1")  # multi-region; verify supported regions at setup time
 MODEL_ARMOR_TEMPLATE_ID = os.getenv("MODEL_ARMOR_TEMPLATE_ID", "plantdesk-guardrail")
 
@@ -146,7 +155,7 @@ SEMANTIC_CACHE_TTL_SECONDS = int(os.getenv("SEMANTIC_CACHE_TTL_SECONDS", "3600")
 # @traceable-decorated guardrail/cache functions pick them up the same way.
 
 REQUIRE_OAUTH = os.getenv("REQUIRE_OAUTH", "false").lower() == "true"
-AUTO_INGEST = os.getenv("AUTO_INGEST", "false").lower() == "true"
+AUTO_INGEST = os.getenv("AUTO_INGEST", "true" if PROFILE == "community" else "false").lower() == "true"
 
 LANGSMITH_TRACING = os.getenv("LANGSMITH_TRACING", "false")
 LANGSMITH_ENDPOINT = os.getenv("LANGSMITH_ENDPOINT", "https://api.smith.langchain.com")
@@ -167,17 +176,34 @@ JUDGE_MODEL_NAME = os.getenv("JUDGE_MODEL_NAME", "openai/gpt-oss-120b")
 # System-prompt text: plant_assistant/prompts.py (02).
 
 
-def check_api_keys() -> None:
-    """Stop early with a clear message if a required key/config is missing."""
-    missing = [
-        name for name, value in [
-            ("PROJECT_ID", PROJECT_ID),
-            ("JINA_API_KEY", JINA_API_KEY),
-            ("QDRANT_URL", QDRANT_URL),
-            ("QDRANT_API_KEY", QDRANT_API_KEY),
-            ("GCS_BUCKET_NAME", GCS_BUCKET_NAME),
-        ]
-        if not value or value.startswith("your-")
-    ]
+def _configured(value) -> bool:
+    return bool(value and not str(value).startswith("your-") and "your-cluster" not in str(value))
+
+
+def check_api_keys(ingestion_only: bool = False) -> None:
+    """Validate the selected backends without requiring unrelated credentials."""
+    if PROFILE not in {"gcp", "community"}:
+        raise ValueError("Invalid PLANTDESK_PROFILE.")
+    if STORAGE_BACKEND not in {"local", "gcs"}:
+        raise ValueError("Invalid STORAGE_BACKEND.")
+    if LLM_PROVIDER not in {"groq", "gemini", "vertex_ai"}:
+        raise ValueError("Invalid LLM_PROVIDER.")
+    if QDRANT_MODE not in {"cloud", "embedded"}:
+        raise ValueError("Invalid QDRANT_MODE.")
+    if GUARDRAIL_PROVIDER not in {"llm", "gemini_lite", "model_armor", "none"}:
+        raise ValueError("Invalid GUARDRAIL_PROVIDER.")
+    required = {"JINA_API_KEY": JINA_API_KEY}
+    if QDRANT_MODE == "cloud":
+        required.update(QDRANT_URL=QDRANT_URL, QDRANT_API_KEY=QDRANT_API_KEY)
+    if STORAGE_BACKEND == "gcs":
+        required.update(PROJECT_ID=PROJECT_ID, GCS_BUCKET_NAME=GCS_BUCKET_NAME)
+    if not ingestion_only:
+        if LLM_PROVIDER == "vertex_ai" or GUARDRAIL_PROVIDER == "model_armor":
+            required["PROJECT_ID"] = PROJECT_ID
+        if LLM_PROVIDER == "groq":
+            required["GROQ_API_KEY"] = GROQ_API_KEY
+        if LLM_PROVIDER == "gemini":
+            required["GEMINI_API_KEY"] = GEMINI_API_KEY
+    missing = [key for key, value in required.items() if not _configured(value)]
     if missing:
-        raise ValueError(f"Missing required .env values: {', '.join(missing)}")
+        raise ValueError(f"Missing required settings: {', '.join(missing)}")

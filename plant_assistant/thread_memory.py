@@ -111,3 +111,27 @@ def input_text_for_screening(agent, question: str, thread_id: str) -> str:
     # Plain concatenation of the user's own messages — no added framing that
     # a prompt-injection classifier might itself react to.
     return "\n".join([*prior, question])
+
+
+def latest_retrieval_sources(agent, thread_id: str) -> list[dict]:
+    """Show actual tool evidence for the current turn, never invented citations."""
+    import re
+    try:
+        state = agent.get_state(thread_config(thread_id))
+        messages = (getattr(state, "values", None) or {}).get("messages", [])
+    except Exception:
+        return []
+    sources = {}
+    # Only inspect tool outputs after the most recent user message.
+    for message in reversed(messages):
+        if getattr(message, "type", None) == "human":
+            break
+        if getattr(message, "type", None) != "tool" or getattr(message, "name", None) != "search_maintenance_policy":
+            continue
+        if not isinstance(message.content, str):
+            continue
+        for match in re.finditer(r"\[Source: ([^\]\n]+)\] \(relevance: ([0-9.]+)\)", message.content):
+            name, score = match.group(1), float(match.group(2))
+            if name not in sources or sources[name]["score"] < score:
+                sources[name] = {"name": name, "score": score}
+    return sorted(sources.values(), key=lambda item: item["score"], reverse=True)

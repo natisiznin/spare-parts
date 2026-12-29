@@ -41,35 +41,37 @@ _FALLBACK_GROUP = "plant-llm-fallback"
 _router: "Router | None" = None
 
 
+def _provider_params(provider, model):
+    if provider == "vertex_ai":
+        if not config._configured(config.PROJECT_ID):
+            return None
+        return {"model": f"vertex_ai/{model}", "vertex_project": config.PROJECT_ID,
+                "vertex_location": config.LOCATION, "timeout": 45}
+    if provider == "groq" and config._configured(config.GROQ_API_KEY):
+        return {"model": f"groq/{model}", "api_key": config.GROQ_API_KEY, "timeout": 30}
+    if provider == "gemini" and config._configured(config.GEMINI_API_KEY):
+        return {"model": f"gemini/{model}", "api_key": config.GEMINI_API_KEY, "timeout": 45}
+    return None
+
+
 def _get_router() -> Router:
     global _router
     if _router is None:
-        models = [{
-            "model_name": _PRIMARY_GROUP,
-            "litellm_params": {
-                "model": f"vertex_ai/{config.LLM_MODEL_NAME}",
-                "vertex_project": config.PROJECT_ID,
-                "vertex_location": config.LOCATION,
-                "timeout": 45,
-            },
-        }]
+        primary = _provider_params(config.LLM_PROVIDER, config.LLM_MODEL_NAME)
+        if not primary:
+            raise ValueError("The selected LLM provider is not configured.")
+        models = [{"model_name": _PRIMARY_GROUP, "litellm_params": primary}]
         fallbacks = []
-        if config.GROQ_API_KEY and not config.GROQ_API_KEY.startswith("your-"):
-            models.append({
-                "model_name": _FALLBACK_GROUP,
-                "litellm_params": {
-                    "model": f"groq/{config.FALLBACK_MODEL_NAME}",
-                    "api_key": config.GROQ_API_KEY,
-                    "timeout": 30,
-                },
-            })
+        fallback = _provider_params(config.FALLBACK_PROVIDER, config.FALLBACK_MODEL_NAME)
+        if fallback and fallback["model"] != primary["model"]:
+            models.append({"model_name": _FALLBACK_GROUP, "litellm_params": fallback})
             fallbacks = [{_PRIMARY_GROUP: [_FALLBACK_GROUP]}]
         _router = Router(model_list=models, num_retries=1, fallbacks=fallbacks)
     return _router
 
 
 def get_llm():
-    """The app's chat model: Gemini primary, Groq fallback, one retry policy.
+    """The configured primary and optional fallback model, with one retry policy.
 
     A LangChain chat model (supports tool calling and structured output), so
     agent.py and guardrails.py use it unchanged. temperature=0 is set once

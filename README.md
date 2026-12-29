@@ -57,3 +57,18 @@ streamlit run app.py
 Fill the required environment variables in your private .env file. Use a fresh Qdrant collection for the PlantDesk corpus. `python ingest.py --force` recreates the selected collection; only use it for disposable project collections. The app never automatically writes to GCS or indexes on startup unless AUTO_INGEST is explicitly enabled.
 
 `python -m unittest discover -s tests` runs offline domain tests; `python main.py`, `python demo_reliability.py`, `python redteam_test.py` and `python evaluate.py` require configured cloud services. No live evaluation scores are claimed until these actually run. Install the optional evaluation dependencies with `pip install -r requirements-eval.txt`. The optional eval uses separate Groq judge calls, which can cost money. Guardrails and prompt grounding reduce risk but cannot guarantee factual accuracy or safe operation.
+
+## Low-cost Community Cloud deployment (no GCP billing account)
+
+The **community profile** preserves the same LangChain/LangGraph agent, metadata-scoped hybrid Qdrant retrieval, Jina embeddings and reranking, conversation memory, semantic cache, adversarial tests and LangSmith evaluation. It changes only infrastructure: the Git-versioned documents replace GCS, Groq is the main model provider through LiteLLM, and an LLM classifier supplies input/output screening instead of Model Armor. The original GCP profile and scripts remain supported.
+
+1. Sign in at [Streamlit Community Cloud](https://share.streamlit.io/) with GitHub. Authorize access to your private repository if needed.
+2. Create an app from repository `natisiznin/spare-parts`, branch `main`, entry point `app.py`. Select Python 3.12 in Advanced settings.
+3. Paste the example in [community-secrets.example.toml](.streamlit/community-secrets.example.toml) into Secrets and replace the credential placeholders with your own keys.
+4. Deploy. On the first successful session PlantDesk creates the clean Qdrant index directly from `data/`; later sessions reuse it. The noisy evaluation collection can be created separately via `python ingest.py`.
+
+Do not publish a public app with unrestricted paid API access. Start with a private Streamlit app and set provider usage limits where available. The per-session cap is not a global billing limit. Free service tiers have quota, dormancy, and resource limits. An optional Gemini Developer API key enables a genuine second provider; otherwise the router falls back to a second Groq model when available.
+
+If Qdrant Cloud signup is blocked, set `QDRANT_MODE = "embedded"` and remove the two Qdrant credentials. The identical Qdrant hybrid API then operates in the app process, with the small corpus recreated after a restart. This is a lower-infrastructure demo option, not a managed vector database and not persistent across restarts.
+
+The lower-cost LLM classifier is **not** Google Model Armor and is not a production security or industrial safety guarantee. Document category filters and reranking relevance gates remain active. The sample policies are entirely fictional.

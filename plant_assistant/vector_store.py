@@ -12,7 +12,7 @@ import uuid
 from functools import lru_cache
 
 from langchain_qdrant import FastEmbedSparse, QdrantVectorStore, RetrievalMode
-from qdrant_client import QdrantClient
+from qdrant_client import QdrantClient, models
 from qdrant_client.models import FieldCondition, Filter, MatchAny, PayloadSchemaType
 
 from plant_assistant import config
@@ -26,7 +26,24 @@ _SPARSE_MODEL = "Qdrant/bm25"
 def _qdrant_client() -> QdrantClient:
     """One client for the process — collection_exists() is called a few
     times per startup and QdrantClient holds a connection pool."""
-    return QdrantClient(url=config.QDRANT_URL, api_key=config.QDRANT_API_KEY)
+    if config.QDRANT_MODE == "embedded":
+        return QdrantClient(location=":memory:")
+    return QdrantClient(url=config.QDRANT_URL, api_key=config.QDRANT_API_KEY, timeout=30)
+
+
+@lru_cache(maxsize=1)
+def _sparse_embeddings():
+    # Only one BM25 model per process, rather than a heavyweight copy per session.
+    return FastEmbedSparse(model_name=_SPARSE_MODEL, threads=1)
+
+
+def _embedded_store(collection_name, embedding, hybrid):
+    return QdrantVectorStore(
+        client=_qdrant_client(), collection_name=collection_name,
+        embedding=embedding, retrieval_mode=RetrievalMode.HYBRID if hybrid else RetrievalMode.DENSE,
+        sparse_embedding=_sparse_embeddings() if hybrid else None,
+        validate_embeddings=False,
+    )
 
 
 def collection_exists(collection_name: str) -> bool:
@@ -51,6 +68,9 @@ def load_vector_store(
             f"Run `python ingest.py` once to ingest the corpus."
         )
 
+    if config.QDRANT_MODE == "embedded":
+        return _embedded_store(collection_name, get_embeddings_model(), hybrid)
+
     kwargs = dict(
         collection_name=collection_name,
         embedding=get_embeddings_model(),
@@ -58,7 +78,7 @@ def load_vector_store(
         api_key=config.QDRANT_API_KEY,
     )
     if hybrid:
-        kwargs["sparse_embedding"] = FastEmbedSparse(model_name=_SPARSE_MODEL)
+        kwargs["sparse_embedding"] = _sparse_embeddings()
         kwargs["retrieval_mode"] = RetrievalMode.HYBRID
     else:
         kwargs["retrieval_mode"] = RetrievalMode.DENSE
@@ -85,7 +105,21 @@ def build_vector_store(chunks, hybrid: bool = True, collection_name: str = confi
     clean Maintenance collection; ingestion also builds the mixed
     config.QDRANT_NOISY_COLLECTION_NAME.
     """
+    if not chunks:
+        raise ValueError("No chunks to index.")
     embeddings_model = get_embeddings_model()
+
+    if config.QDRANT_MODE == "embedded":
+        client = _qdrant_client()
+        if force_recreate and client.collection_exists(collection_name):
+            client.delete_collection(collection_name)
+        if not client.collection_exists(collection_name):
+            vector_size = len(embeddings_model.embed_query(chunks[0].page_content))
+            sparse = {"langchain-sparse": models.SparseVectorParams(modifier=models.Modifier.IDF)} if hybrid else None
+            client.create_collection(collection_name, vectors_config={"": models.VectorParams(size=vector_size, distance=models.Distance.COSINE)}, sparse_vectors_config=sparse)
+        store = _embedded_store(collection_name, embeddings_model, hybrid)
+        store.add_documents(chunks, ids=[_stable_chunk_id(c) for c in chunks])
+        return store
 
     kwargs = dict(
         documents=chunks,
@@ -98,8 +132,9 @@ def build_vector_store(chunks, hybrid: bool = True, collection_name: str = confi
     )
 
     if hybrid:
-        kwargs["sparse_embedding"] = FastEmbedSparse(model_name=_SPARSE_MODEL)
+        kwargs["sparse_embedding"] = _sparse_embeddings()
         kwargs["retrieval_mode"] = RetrievalMode.HYBRID
+        kwargs["sparse_vector_params"] = {"modifier": models.Modifier.IDF}
     else:
         kwargs["retrieval_mode"] = RetrievalMode.DENSE
 

@@ -12,6 +12,7 @@ it already built, and bootstrap it once only on a completely fresh setup.
 """
 
 import logging
+from threading import Lock
 
 from plant_assistant import config, thread_memory
 from plant_assistant.agent import create_maintenance_agent, create_reliability_agent
@@ -22,6 +23,7 @@ from plant_assistant.tools import create_guarded_search_tool, create_search_tool
 from plant_assistant.vector_store import collection_exists, load_vector_store
 
 logger = logging.getLogger(__name__)
+_bootstrap_lock = Lock()
 
 INPUT_BLOCKED_MESSAGE = "I can't process that request — it was flagged by the input safety guardrail."
 OUTPUT_BLOCKED_MESSAGE = "I can't share that answer as generated — it was flagged by the output safety guardrail."
@@ -33,15 +35,16 @@ def _bootstrap_collection(collection_name: str, ingest_fn) -> None:
     """First-run convenience: if the Qdrant collection isn't there yet,
     upload the corpus and ingest once. After that this is a no-op and
     startup is just a connect."""
-    if collection_exists(collection_name):
-        return
-    if not config.AUTO_INGEST:
-        raise RuntimeError(f"Collection {collection_name!r} is not indexed. Run python ingest.py or the Cloud Run ingestion job.")
-    logger.info("Collection '%s' not found — running first-time ingestion.", collection_name)
-    from plant_assistant.ingestion import upload_corpus_to_gcs
-
-    upload_corpus_to_gcs()
-    ingest_fn()
+    with _bootstrap_lock:
+        if collection_exists(collection_name):
+            return
+        if not config.AUTO_INGEST:
+            raise RuntimeError(f"Collection {collection_name!r} is not indexed. Run python ingest.py first.")
+        logger.info("Collection '%s' not found — running first-time ingestion.", collection_name)
+        if config.STORAGE_BACKEND == "gcs":
+            from plant_assistant.ingestion import upload_corpus_to_gcs
+            upload_corpus_to_gcs()
+        ingest_fn()
 
 
 def _build_guarded_assistant(collection_name: str, ingest_fn):

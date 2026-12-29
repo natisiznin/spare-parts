@@ -52,6 +52,17 @@ def _parse_pptx(raw_bytes: bytes) -> str:
 _PARSERS = {".pdf": _parse_pdf, ".docx": _parse_docx, ".pptx": _parse_pptx}
 
 
+def parse_bytes(filename: str, raw: bytes) -> str:
+    """Shared parser for GCS and local files."""
+    from pathlib import Path
+    ext = Path(filename).suffix.lower()
+    if ext == ".txt":
+        return raw.decode("utf-8-sig")
+    if ext not in _PARSERS:
+        raise ValueError(f"No parser registered for {ext!r}")
+    return _PARSERS[ext](raw)
+
+
 def parse_blob(blob) -> str:
     """Download a blob and return its plain text, dispatching on extension.
     .txt decodes directly; other formats go through the matching parser."""
