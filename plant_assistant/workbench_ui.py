@@ -72,7 +72,7 @@ def apply_theme() -> None:
       transition:background .15s,border .15s;}
     .st-key-conversation_panel [data-testid="stButton"] button:hover {border-color:var(--amber);background:#343c31;color:var(--paper);}
     [data-testid="stButton"] button {border-radius:4px;}
-    [data-testid="stButton"] button p {line-height:1.4;font-size:.87rem;}
+    [data-testid="stButton"] button p {line-height:1.4;font-size:.87rem;white-space:normal !important;overflow-wrap:anywhere;overflow:visible;text-overflow:clip;}
     [data-testid="stSidebar"] [data-testid="stButton"] button {background:#d7a665;color:#141917;border:0;}
     [data-testid="stSidebar"] [data-testid="stButton"] button:hover {background:#eecc9d;}
     [data-testid="stChatMessage"] {background:#222a24;border:1px solid #354138;border-radius:3px;
@@ -91,7 +91,7 @@ def apply_theme() -> None:
     .pd-source strong {font-family:ui-monospace,monospace;color:var(--amber);font-size:.92rem;}
     .pd-rule {color:#a5aaa0;font-size:.76rem;line-height:1.6;}
     .pd-doc {font-family:ui-monospace,monospace;color:#d0d2c7;font-size:.74rem;overflow-wrap:anywhere;}
-    [data-testid="stCaptionContainer"] p {color:#a5aaa0;}
+    [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p {color:#aeb5aa !important;opacity:1 !important;}
     [data-testid="stProgressBar"] {border-radius:0;}
     @media(max-width:860px) {
       .pd-hero {min-height:205px;padding:22px 20px;}

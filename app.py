@@ -99,7 +99,8 @@ st.html('<div class="pd-band"><span><span class="pd-dot"></span><strong>Knowledg
 def doc_preview(name):
     # Never load arbitrary paths or the deliberately excluded noise documents.
     if name in DOCUMENTS:
-        st.text(DOCUMENTS[name].read_text(encoding="utf-8"))
+        with st.container(height=360, border=False):
+            st.text(DOCUMENTS[name].read_text(encoding="utf-8"))
     else:
         st.caption("The original document is not bundled with this deployment.")
 
@@ -184,16 +185,16 @@ with chat_col:
             st.markdown("**What do you need to know?**")
             st.caption("Start with a policy, calculation, or maintenance planning question.")
             samples = [
-                "How quickly must P1 work orders be acknowledged?",
-                "How is a spare part reorder point calculated?",
-                "Can a preventive maintenance task be deferred?",
-                "How often are A-class spare parts cycle counted?",
+                ("P1 response time", "How quickly must P1 work orders be acknowledged?"),
+                ("Calculate reorder point", "How is a spare part reorder point calculated?"),
+                ("PM task deferrals", "Can a preventive maintenance task be deferred?"),
+                ("A-class cycle counts", "How often are A-class spare parts cycle counted?"),
             ]
             # Actual prompts, not decorative dashboard buttons.
             for row in range(0, len(samples), 2):
-                for cell, sample in zip(st.columns(2, gap="small"), samples[row:row + 2]):
+                for cell, (label, sample) in zip(st.columns(2, gap="small"), samples[row:row + 2]):
                     with cell:
-                        if st.button(sample, key=f"sample_{row}_{sample}", disabled=not ready or cap_reached,
+                        if st.button(label, help=sample, key=f"sample_{row}_{label}", disabled=not ready or cap_reached,
                                      use_container_width=True):
                             selected = sample
         for msg in st.session_state.messages:
