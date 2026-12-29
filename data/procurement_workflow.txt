@@ -1,0 +1,18 @@
+PROCUREMENT PROCEDURE
+
+Policy Category: Procurement
+Fictional PlantDesk training corpus — not a real site procedure.
+1. Purchase requisitions
+A requisition for a spare must include its material code, required quantity, need-by date, work-order reference where applicable, and budget owner. The planner checks existing stock before requesting purchases.
+
+2. Request approval
+Requisitions up to INR 25,000 require budget owner approval. Requisitions above INR 25,000 require the budget owner and procurement manager. These are fictional demonstrator thresholds, not real purchasing rules.
+
+3. Emergency purchase
+An emergency purchase requires a P1 work order or a critical-stockout incident reference plus maintenance manager approval. Procurement documents reason and supplier choice.
+
+4. Delivery tracking
+The buyer updates the promised delivery date in the ERP system. Any forecast delay longer than 2 business days is escalated to the maintenance planner.
+
+5. Receipt
+The store records goods receipt against the purchase order. Any discrepancy triggers the receiving exception process and remains unresolved until reviewed.

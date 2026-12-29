@@ -1,0 +1,18 @@
+SPARE PARTS PROCEDURE
+
+Policy Category: Spare Parts
+Fictional PlantDesk training corpus — not a real site procedure.
+1. Stock records
+Every spare has a unique material code, store bin, asset compatibility record, and unit of measure in the inventory system. Storekeepers record issues and returns against a work order on the same shift.
+
+2. Reorder point
+Planning uses reorder point = forecast average daily usage × replenishment lead time in days + safety stock. For example, a spare with demand of 4 units/day, lead time 12 days, and safety stock 10 units has a reorder point of 58 units. The example is for inventory planning only.
+
+3. Stock alerts
+The inventory system raises a replenishment review when inventory position is at or below the reorder point. Inventory position includes on-hand quantity plus confirmed inbound quantity minus backorders.
+
+4. Cycle counts
+A-class items are counted monthly, B-class quarterly, and C-class semiannually. Count discrepancies are reconciled by the store supervisor before adjustment.
+
+5. Alternatives
+A substitute part must be approved by the asset owner and recorded in the CMMS compatibility record; purchasing cannot approve technical equivalence independently.

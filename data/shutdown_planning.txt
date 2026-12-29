@@ -1,0 +1,15 @@
+SHUTDOWN PLANNING PROCEDURE
+
+Policy Category: Shutdown Planning
+Fictional PlantDesk training corpus — not a real site procedure.
+1. Work list
+The maintenance planner freezes the draft administrative shutdown work list 14 calendar days before the planned shutdown date. Each entry identifies asset code, work order, team, parts readiness, and dependencies.
+
+2. Readiness review
+The readiness meeting is held 7 calendar days before the planned shutdown. Outstanding parts, contractor documentation, and scheduling issues are assigned owners.
+
+3. Late change
+A change after the work-list freeze requires area owner and maintenance manager agreement and an updated schedule. This is a planning policy, not authorization to perform work.
+
+4. Closeout
+The planner circulates the closeout report within 5 business days of completion. It contains completed and deferred work orders, parts usage, and follow-up actions.

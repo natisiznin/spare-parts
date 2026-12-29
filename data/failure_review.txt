@@ -1,0 +1,15 @@
+RELIABILITY REVIEW PROCEDURE
+
+Policy Category: Reliability Review
+Fictional PlantDesk training corpus — not a real site procedure.
+1. Failure reporting
+A recurring failure review is opened if the same failure category is recorded three times against the same asset within 90 calendar days. The reliability engineer owns the review.
+
+2. Evidence
+The investigator collects completed work orders, downtime events, maintenance history, approved inspection records, and part issue history. The review records hypotheses separately from confirmed findings.
+
+3. Indicators
+MTBF is operating time divided by the number of recorded failures in the reporting period. MTTR is total recorded repair duration divided by the number of repair events. The metrics are undefined when their denominator is zero.
+
+4. Action tracking
+Corrective action records require an owner, due date, and closure evidence. The reliability team reviews open actions at the weekly meeting.

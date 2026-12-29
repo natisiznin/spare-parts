@@ -1,0 +1,15 @@
+ASSET RECORDS PROCEDURE
+
+Policy Category: Asset Records
+Fictional PlantDesk training corpus — not a real site procedure.
+1. Asset registration
+Before a new asset is accepted in the CMMS registry, the record must contain an asset tag, functional location, ownership team, equipment description, and approved document references.
+
+2. Document control
+An asset record links to the current approved manual and maintenance plan. Superseded documents are archived rather than overwritten. The document controller updates revision metadata.
+
+3. Changes
+Proposed asset master-data changes require a change request and asset owner approval. Material compatibility records cannot be altered by the chatbot or a storekeeper without approval.
+
+4. Annual audit
+The asset register is reconciled annually with the inventory of active assets. Discrepancies are assigned owners and tracked to closure.

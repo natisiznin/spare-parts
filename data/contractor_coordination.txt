@@ -1,0 +1,15 @@
+CONTRACTOR COORDINATION PROCEDURE
+
+Policy Category: Contractor Coordination
+Fictional PlantDesk training corpus — not a real site procedure.
+1. Administrative onboarding
+Contractor work orders require an approved contract reference, assigned company coordinator, access approval status, and documented scope. Technical and safety requirements are handled by the responsible site teams.
+
+2. Scheduling
+The coordinator shares the agreed attendance schedule at least two business days before planned work, except approved urgent requests.
+
+3. Service documentation
+The contractor submits a service report referencing the CMMS work-order number. The company coordinator reviews and records acceptance or requests corrections.
+
+4. Invoice verification
+The invoice is matched to the approved purchase order and recorded service acceptance. Disputes are entered into the procurement issue register.

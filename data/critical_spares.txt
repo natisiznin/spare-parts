@@ -1,0 +1,15 @@
+CRITICALITY PROCEDURE
+
+Policy Category: Criticality
+Fictional PlantDesk training corpus — not a real site procedure.
+1. Critical item designation
+Critical spares are identified using an internal asset criticality assessment together with stockout impact and supplier lead time. The maintenance manager approves the critical-spares register.
+
+2. Register review
+Critical-spares records are reviewed every quarter. Required fields include asset code, material code, minimum stock, estimated lead time, supplier, and justification.
+
+3. Stockout escalation
+If a critical spare has no available quantity, the store supervisor informs the maintenance planner and procurement lead within 30 minutes. The planner opens a stockout incident in the CMMS.
+
+4. Emergency sourcing
+Emergency requests follow the expedited procurement workflow. No unapproved substitute may be issued. This document covers records and escalation only, not operation or repair of machinery.

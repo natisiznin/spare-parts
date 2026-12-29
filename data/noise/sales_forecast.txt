@@ -1,0 +1,3 @@
+Sales Forecast
+Category: Sales
+Fictional upcoming shipment target: 19,000 units. This is sales planning, not maintenance policy.

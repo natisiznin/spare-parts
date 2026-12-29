@@ -1,0 +1,15 @@
+PREVENTIVE MAINTENANCE PROCEDURE
+
+Policy Category: Preventive Maintenance
+Fictional PlantDesk training corpus — not a real site procedure.
+1. Scheduling
+The planner publishes a rolling four-week preventive maintenance schedule every Monday. Work is scheduled against the asset registry and manufacturer-approved maintenance plans. This fictional policy does not define actual technical maintenance intervals.
+
+2. Schedule changes
+A planned task may be deferred once by up to 7 calendar days if the planner and area owner approve the revised date in the CMMS. Tasks marked mandatory cannot be deferred using this route. Deferral reasons must be recorded.
+
+3. Compliance reporting
+Monthly PM compliance equals completed preventive work orders divided by preventive work orders due in that month, multiplied by 100. The internal planning target is 95 percent. Deferred orders remain visible in the due-date report.
+
+4. Records
+A technician records the checklist revision, observations, completion date, and any linked corrective work order. Only an approved technical procedure may be used for hands-on work.

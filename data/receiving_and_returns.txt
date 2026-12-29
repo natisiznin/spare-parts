@@ -1,0 +1,15 @@
+RECEIVING AND RETURNS PROCEDURE
+
+Policy Category: Receiving and Returns
+Fictional PlantDesk training corpus — not a real site procedure.
+1. Goods receipt
+At receipt, the store checks purchase-order reference, material code, ordered quantity, received quantity, and accompanying documents. Technical acceptance, where required, is performed by an authorized reviewer.
+
+2. Discrepancy management
+For a quantity or identification mismatch, the store creates a receiving exception in the ERP system within one business day. The goods remain under the designated hold status until disposition is recorded.
+
+3. Unused parts
+An unused part can be returned to stock with a work-order reference and storekeeper confirmation. Its condition and identification must be verified before stock status is changed.
+
+4. Repairable returns
+A repairable item is tracked under a repair return number, with supplier acknowledgement due within 3 business days and status reviewed weekly.

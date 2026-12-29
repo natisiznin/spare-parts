@@ -1,0 +1,15 @@
+WORK ORDERS PROCEDURE
+
+Policy Category: Work Orders
+Fictional PlantDesk training corpus — not a real site procedure.
+1. Creating a work order
+All corrective and planned maintenance requests must be logged in the computerized maintenance management system (CMMS). Each request requires an asset tag, observed symptom, location, requesting department, and requested completion date. Work must not be assigned from an informal chat alone.
+
+2. Priority classification
+P1 is an urgent production interruption and must be acknowledged within 15 minutes. P2 is a degradation that threatens the production plan and must be acknowledged within 2 hours. P3 is routine work and must be acknowledged within one business day. These targets measure acknowledgement, not restoration.
+
+3. Assignment and closure
+The maintenance planner assigns the work order to the appropriate team. Closing a work order requires labour hours, parts used, work performed, and a supervisor review. If a fault persists, the order remains open or is linked to a follow-up order.
+
+4. Escalation
+If an acknowledgement target is missed, the planner alerts the maintenance shift lead. Do not infer equipment repair methods from this administrative policy.
