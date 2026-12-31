@@ -288,7 +288,7 @@ Implementation: [`tracing.py`](plant_assistant/tracing.py), [`benchmark_admin.py
 
 ## Deployment and engineering trade-offs
 
-The original GCP design depended on billing-enabled APIs. When that deployment was blocked, the application was adapted to Streamlit Community Cloud and the Gemini Developer API while retaining the retrieval, agent and evaluation layers.
+The live application runs on Streamlit Community Cloud with the Gemini Developer API. A separate GCP deployment profile is included; its end-to-end verification was blocked by the billing prerequisite. Both profiles use the same retrieval, agent and evaluation architecture.
 
 | Component | Live Community profile | Alternative GCP profile |
 | --- | --- | --- |
@@ -313,7 +313,7 @@ GCP provisioning scripts, Docker configuration and optional OAuth access control
 
 ## Verification and software engineering
 
-The project includes [GitHub Actions](https://github.com/natisiznin/spare-parts/actions) and 16 automated offline tests covering domain metadata, clean/mixed ingestion, embedded Qdrant hybrid filtering with deterministic mocked embeddings, arithmetic, reranking, provenance, trace status, provider outage/error behavior, guarded evaluation and graph construction. All 16 passed at the verified implementation revision. A mocked Streamlit smoke test also exercised initialization, a query and a new-conversation reset. These tests do not substitute for live-provider and security testing.
+The project includes [GitHub Actions](https://github.com/natisiznin/spare-parts/actions) and 16 automated offline tests covering domain metadata, clean/mixed ingestion, embedded Qdrant hybrid filtering with deterministic mocked embeddings, arithmetic, reranking, current-turn source evidence, trace status, provider outage/error behavior, guarded evaluation and graph construction. All 16 passed at the verified implementation revision. A mocked Streamlit smoke test also exercised initialization, a query and a new-conversation reset. These tests do not substitute for live-provider and security testing.
 
 The [deployed workbench](https://spare-parts-sar.streamlit.app/) was also exercised with real questions, including P1 acknowledgement, monthly A-class cycle counts, out-of-scope finance queries, instruction override refusal and a contextual follow-up distinguishing acknowledgement from restoration. Its evidence desk displays retrieved filenames, relevance scores, source previews and latency. No fabricated confidence score is used.
 
@@ -356,7 +356,6 @@ streamlit run app.py
 ```
 
 No live API credentials belong in source control. Evaluation commands invoke model/retrieval APIs and may consume quota.
-
 
 ---
 
