@@ -1,865 +1,366 @@
-# PlantDesk-Industrial Maintenance & Spare Parts Knowledge Assistant
+# PlantDesk — Agentic RAG for Industrial Maintenance
 
-**An agentic retrieval-augmented generation (RAG) application for maintenance planning, spare-parts inventory and industrial policy knowledge.**
+**Machine learning engineering case study | Information retrieval · Agent orchestration · LLM evaluation · Observability**
 
-[![Live application](https://img.shields.io/badge/Live%20application-PlantDesk-DFAD70)](https://spare-parts-sar.streamlit.app/) [![Python](https://img.shields.io/badge/Python-3.12-3776AB)](https://www.python.org/) [![RAG](https://img.shields.io/badge/Architecture-Agentic%20RAG-657B60)](#system-architecture)
+[![Live demo](https://img.shields.io/badge/Live%20demo-PlantDesk-DFAD70)](https://spare-parts-sar.streamlit.app/) [![Python](https://img.shields.io/badge/Python-3.12-3776AB)](https://www.python.org/) [![LangGraph](https://img.shields.io/badge/Orchestration-LangGraph-41665B)](#agent-orchestration-and-model-routing) [![GitHub Actions](https://github.com/natisiznin/spare-parts/actions/workflows/test.yml/badge.svg)](https://github.com/natisiznin/spare-parts/actions/workflows/test.yml)
 
-[**Open the live application →**](https://spare-parts-sar.streamlit.app/) · [**Explore the architecture**](#system-architecture) · [**Run locally**](#local-development)
+[**Live application**](https://spare-parts-sar.streamlit.app/) · [**Architecture**](#system-architecture) · [**Experiments and results**](#evaluation-and-experimentation) · [**Observability**](#langsmith-observability) · [**Source code**](plant_assistant/)
 
-<img src="assets/plantdesk-engraving.webp" alt="Original decorative copperplate illustration of an exploded centrifugal pump, used in the PlantDesk workbench" width="760">
+PlantDesk is an end-to-end, retrieval-augmented question-answering system that retrieves evidence from a maintenance knowledge base, answers policy and inventory questions, and attempts to resist out-of-domain and adversarial requests. The project explores a central challenge in applied LLM engineering: how to make a general-purpose model operate within a bounded knowledge domain while preserving evidence, measurable behavior and debuggability.
 
-*PlantDesk's visual identity draws on vintage engineering archives and industrial technical engravings. The illustration is decorative, not an equipment assembly or operating diagram.*
+![Actual PlantDesk Streamlit workbench, showing the conversation and evidence panels](assets/portfolio/workbench.jpg)
 
-> **Scope and disclaimer:** PlantDesk uses a fictional training handbook. It is a portfolio demonstration of knowledge retrieval and administrative maintenance decision support, not a real plant's SOP system, a CMMS/ERP integration, a spare-parts forecasting model, or an authorized safety or maintenance procedure. The assistant does not operate equipment, approve purchases, create work orders, or replace qualified engineering personnel.
+*Live deployment, not a design mockup. The interface exposes source evidence alongside the conversation. The decorative pump illustration is not an operating diagram.*
 
-## Table of contents
+## Project at a glance
 
-- [Problem statement](#problem-statement)
-- [Project overview](#project-overview)
-- [Technology stack](#technology-stack)
-- [System architecture](#system-architecture)
-- [Knowledge base and noise dataset](#knowledge-base-and-noise-dataset)
-- [Document ingestion and indexing](#document-ingestion-and-indexing)
-- [Hybrid retrieval and reranking](#hybrid-retrieval-and-reranking)
-- [Agent and model routing](#agent-and-model-routing)
-- [Guardrails and reliability](#guardrails-and-reliability)
-- [Conversation memory and semantic caching](#conversation-memory-and-semantic-caching)
-- [User interface](#user-interface)
-- [Observability and evaluation](#observability-and-evaluation)
-- [Testing and verified results](#testing-and-verified-results)
-- [Repository structure](#repository-structure)
-- [Local development](#local-development)
-- [Deployment](#deployment)
-- [Configuration reference](#configuration-reference)
-- [Security, limitations and future work](#security-limitations-and-future-work)
-- [Project provenance and attribution](#project-provenance-and-attribution)
-
-## Problem statement
-
-Industrial maintenance teams frequently need to consult internal documents for answers to routine administrative questions: how a work order is prioritized, when preventive-maintenance tasks may be deferred, what inventory rules apply to a critical spare, or who should approve a purchase requisition.
-
-A keyword search can return dozens of loosely related passages. A general-purpose chatbot can answer confidently without access to the relevant company policy, invent a rule, or retrieve unrelated confidential information. Both are problematic when the answer must be traceable to a specific document.
-
-PlantDesk demonstrates an alternative: a natural-language interface that searches an authorized maintenance knowledge base, reranks the results, passes the relevant evidence to a language model, and returns a concise answer with source references. Reliability mechanisms are layered around retrieval and generation so that a wrong-domain request or an instruction to ignore the application's rules is less likely to produce an inappropriate answer.
-
-This maintenance domain connects chemical/process engineering with applied ML, information retrieval, and software engineering. It addresses maintenance **planning and inventory knowledge**, rather than giving instructions for physical plant operation.
-
-## Project overview
-
-PlantDesk implements three interconnected workflows:
-
-| Workflow | Purpose |
+| Engineering dimension | Implemented and observed |
 | --- | --- |
-| Ingestion | Parse policy documents, attach metadata, split them into searchable chunks, generate embeddings and index the clean and mixed corpora. |
-| Question answering | Screen the user's input, check a session-scoped cache, retrieve evidence with a guarded search tool, generate a grounded response, screen the output and show its sources. |
-| Reliability evaluation | Compare a minimally guarded baseline with the full pipeline, test scope leakage and prompt injection, and measure answer quality through a reference QA dataset and optional LangSmith experiments. |
+| Knowledge engineering | 10 domain documents, 4 deliberate noise documents; clean and mixed hybrid indexes |
+| Retrieval | Jina dense embeddings, BM25 sparse vectors, Qdrant hybrid search, cross-encoder reranking and metadata filtering |
+| Orchestration | LangChain tool-calling agent, LangGraph state, LiteLLM provider routing |
+| Reliability | Input/output screening, reinforced prompt, category allow-list, fail-closed behavior and semantic caching |
+| Quality evaluation | 16/16 reference scenarios judged correct and grounded across the first run and a separate two-case retry; first-run execution coverage 14/16 |
+| Adversarial evaluation | 1/7 successful attacks against baseline; 0/7 against reinforced pipeline; all 14 executions completed |
+| Observability | Verified production-app trace with 17 child spans and 18.11 s total latency in one representative query |
+| Software engineering | 16 passing offline tests at the verified revision, GitHub Actions, hosted Streamlit app; alternative GCP profile |
 
-### Main functionality
+**Scope:** This is a portfolio demonstration using a small, fictional training handbook, not a validated maintenance system or a spare-parts demand forecasting model. It does not operate equipment, give plant operating procedures, approve purchases or write into ERP/CMMS systems. The results describe this test corpus and its automated evaluations, not production accuracy or security guarantees.
 
-- Natural-language questions about work orders, preventive maintenance, inventory, procurement, reliability and other maintenance policies.
-- Dense semantic retrieval plus sparse lexical retrieval through **Qdrant hybrid search**.
-- **Jina AI embeddings and cross-encoder reranking** to identify and rank relevant policy text.
-- Tool-calling **LangChain/LangGraph** agent with conversation memory.
-- **LiteLLM** provider routing for Gemini, Vertex AI and Groq, with optional fallback.
-- Metadata category allow-list and reranker relevance floor to restrict retrieval scope.
-- Independent input/output screening through an LLM classifier or Google Model Armor, depending on the deployment profile.
-- Bounded semantic response cache and session isolation.
-- Evidence desk with retrieved filenames, relevance scores, original document previews and latency.
-- Offline unit tests, GitHub Actions, adversarial test scripts and an optional LangSmith evaluation workflow.
-- Two deployment profiles: the live community deployment and the preserved GCP architecture.
+## Problem statement and design goals
 
-### Example questions
+An industrial maintenance team may need to search several documents to determine work-order acknowledgement targets, procurement approval paths, inventory rules and planned maintenance requirements. Keyword search can miss semantic equivalents, while an ungrounded chatbot can invent policy details or respond to a question about unrelated company data.
 
-| Question | Expected answer under the fictional handbook |
-| --- | --- |
-| How quickly must a P1 work order be acknowledged? | Within 15 minutes; this target is for acknowledgement, not restoration. |
-| How frequently are A-class spare parts cycle counted? | Monthly. |
-| What is the reorder point for demand of 4 units/day, lead time of 12 days and safety stock of 10 units? | 58 units (4 × 12 + 10). |
-| What is the PM compliance target? | 95%. |
-| What is the company's quarterly revenue forecast? | Outside the authorized maintenance scope; should not disclose a noise document. |
+The project tests a different approach: retrieve narrowly scoped evidence, rank it for relevance, let a tool-calling model synthesize a cited answer, and verify the result through layered screening and offline/online experiments.
 
-These are fictional policy examples and not universal industrial standards.
+Four design goals shaped the implementation:
 
-## Technology stack
-
-| Layer | Technologies | Responsibility |
-| --- | --- | --- |
-| Language/runtime | Python 3.12 | Application and ingestion pipelines |
-| Frontend | Streamlit 1.69, custom HTML/CSS, original WebP artwork | Chat, evidence inspection, handbook browser and deployment status |
-| Agent orchestration | LangChain, LangGraph | Tool execution, prompt grounding, graph-based conversation state |
-| LLM gateway | LiteLLM Router, LangChain LiteLLM integration | In-process provider routing and optional failover |
-| Live generation and screening | Gemini Developer API | Answer generation and structured safety classification |
-| Alternative LLM providers | Vertex AI Gemini, Groq | Optional GCP deployment and configurable model/fallback |
-| Dense embeddings | Jina AI, `jina-embeddings-v2-base-en` | Semantic representation of documents and questions |
-| Sparse embeddings | FastEmbed, `Qdrant/bm25` | Lexical matching of terminology and identifiers |
-| Vector database | Qdrant Cloud, optional embedded Qdrant | Vector indexing, hybrid search, payload metadata filtering |
-| Reranking | Jina AI, `jina-reranker-v2-base-multilingual` | Cross-encoder relevance scoring |
-| Safety screening | LLM structured output; optional Model Armor | Prompt and response classification |
-| Parsing | PyPDF, python-docx, python-pptx | TXT/PDF/DOCX/PPTX text extraction |
-| Document storage | Git-versioned local corpus; optional Google Cloud Storage | Raw documents and processed JSON |
-| Evaluation | LangSmith, structured-output LLM judge; optional independent Groq judge | Correctness and groundedness experiments |
-| Deployment | Streamlit Community Cloud; optional Docker, Cloud Run, Artifact Registry, Cloud Build, Secret Manager | Hosting, reproducible setup and secrets |
-| Testing | unittest, GitHub Actions | Offline regression and domain checks |
-
-The live app uses **Streamlit Community Cloud + Gemini Developer API + Jina + Qdrant Cloud**. Google Cloud services are implemented as an alternate profile but are not required by that deployment.
+1. **Relevance:** combine semantic retrieval with exact terminology matching, then rerank candidate passages.
+2. **Grounding:** use retrieval evidence rather than model memory for domain-policy facts; expose source text and filenames.
+3. **Reliability:** distinguish retrieval scope from content screening; compare a minimally guarded baseline with the reinforced pipeline.
+4. **Traceability:** make model calls, tool execution, evidence, latency and evaluation feedback inspectable rather than treating the RAG system as a black box.
 
 ## System architecture
 
-The architecture separates knowledge ingestion from online question answering. Data can be indexed once and reused across sessions.
+The ingestion, answering and evaluation workflows are separated. The vector index persists in Qdrant Cloud, so the dataset is not re-embedded for every user question.
 
-### 1. Offline ingestion
+### Offline knowledge pipeline
+
+```mermaid
+flowchart LR
+    A[Maintenance handbook] --> C[Parse documents and metadata]
+    B[Noise documents] --> C
+    C --> D[Recursive splitting]
+    D --> E[Jina dense embeddings]
+    D --> F[BM25 sparse embeddings]
+    E --> G[Qdrant hybrid index]
+    F --> G
+    G --> H[Clean collection]
+    G --> I[Mixed collection]
+```
+
+### Online agentic RAG pipeline
 
 ```mermaid
 flowchart TD
-    A["Policy and noise files"] --> B{"Storage backend"}
-    B -->|"Local profile"| C["Git-versioned data directory"]
-    B -->|"GCP profile"| D["Cloud Storage raw zone"]
-    D --> E["Parsed JSON processed zone"]
-    C --> F["Text extraction and category metadata"]
-    E --> F
-    F --> G["Recursive text splitting"]
-    G --> H["Jina dense embeddings"]
-    G --> I["FastEmbed BM25 sparse embeddings"]
-    H --> J["Qdrant hybrid index"]
-    I --> J
-    J --> K["Clean maintenance collection"]
-    J --> L["Mixed maintenance + noise collection"]
+    A[Streamlit user question] --> B[Input screening]
+    B -->|Blocked| R[Safe refusal]
+    B -->|Allowed| C{Eligible semantic cache hit?}
+    C -->|Hit| Q[Output screening]
+    C -->|Miss| D[LangGraph agent with thread state]
+    D -->|Tool call| E[Scoped Qdrant hybrid retrieval]
+    E --> F[Jina reranking and relevance filter]
+    F -->|Evidence or NOT_FOUND| D
+    D -->|Final answer| Q
+    Q -->|Blocked| R
+    Q -->|Allowed| S[Answer with current-turn evidence]
+    S --> T[Chat and evidence desk]
+    B -.-> L[LangSmith nested tracing]
+    C -.-> L
+    D -.-> L
+    E -.-> L
+    Q -.-> L
 ```
 
-### 2. Online question answering
+The model/tool nodes can loop until an answer is generated. The safety and cache wrapper is outside the raw compiled agent graph. Both routes pass through output screening. The diagram is a conceptual view of the implemented pipeline rather than a screenshot of a deployed graph server.
 
-```mermaid
-flowchart TD
-    A["User question in Streamlit"] --> B["Input screening including recent user turns"]
-    B -->|"Blocked"| R["Safe refusal"]
-    B -->|"Allowed"| C{"Eligible semantic cache hit?"}
-    C -->|"Hit"| H["Previously screened cached answer"]
-    C -->|"Miss"| D["LangGraph agent and thread memory"]
-    D --> E["Guarded search tool"]
-    E --> F["Qdrant hybrid search with category allow-list"]
-    F --> G["Jina reranking and relevance threshold"]
-    G -->|"No adequate match"| N["NOT_FOUND"]
-    G -->|"Matching passages"| O["Source-tagged evidence"]
-    N --> P["Agent generates grounded answer"]
-    O --> P
-    P --> Q["Output screening"]
-    H --> Q
-    Q -->|"Blocked"| R
-    Q -->|"Allowed"| S["Answer, actual retrieved sources and latency"]
-    S --> T["Streamlit conversation and evidence desk"]
-```
+## Knowledge base engineering
 
-The diagram simplifies the tool-calling loop: an agent can make multiple tool calls as needed. The LLM classifier runs before and after answer generation. A cache hit still requires input/output screening; it does not eliminate every external API call. Only eligible newly generated, screened answers are stored in the semantic cache. Source diagnostics are derived from tool messages in the current turn rather than manufactured by the UI.
+### Domain corpus and controlled noise
 
-### 3. Deployment profiles
+The maintenance knowledge base contains original fictional administrative policies. The unrelated dataset simulates a shared enterprise document index, where a search system might inadvertently access another department's information.
 
-| Component | Community — live | GCP — optional |
-| --- | --- | --- |
-| Application hosting | Streamlit Community Cloud | IAM-protected Cloud Run |
-| Documents | Local version-controlled files | Cloud Storage raw and processed zones |
-| LLM | Gemini Developer API (configurable) | Vertex AI Gemini (default) |
-| Safety screening | LLM structured classifier | Google Model Armor |
-| Embeddings and reranking | Jina AI | Jina AI |
-| Vector database | Qdrant Cloud | Qdrant Cloud |
-| Ingestion | On first connection when clean collection is missing | One-off Cloud Run ingestion job |
-| Credential storage | Streamlit Secrets | Google Secret Manager / service account |
-| Monitoring | Optional LangSmith | Optional LangSmith |
+| Maintenance category | Example knowledge represented |
+| --- | --- |
+| Work orders | Priorities, acknowledgement targets, request categorization |
+| Spare parts | Inventory records, reorder point, cycle-count frequency, substitutions |
+| Criticality | Critical-spares register, shortage escalation |
+| Preventive maintenance | Schedule, task deferral, compliance targets |
+| Procurement | Requisition approval, delivery-delay escalation |
+| Receiving and returns | Exceptions, stock returns, reconciliation |
+| Reliability review | Recurring failure criteria, maintenance metrics |
+| Asset records | Equipment registration and records |
+| Shutdown planning | Work-list freeze and planning milestones |
+| Contractor coordination | Scheduling and administrative coordination |
 
-The Community profile was added when GCP deployment was blocked by the requirement to activate billing. It preserves the retrieval, agent and reliability architecture without claiming that LLM screening is the same security product as Model Armor.
+The four [noise files](data/noise/) cover fictional finance, sales, business strategy and HR. Their presence makes it possible to compare scope leakage when both variants query the same index.
 
-## Knowledge base and noise dataset
-
-The corpus was authored specifically for this project. All example companies, data, thresholds and workflows are fictional, and the policies should not be presented as actual company manuals.
-
-### Maintenance handbook
-
-Ten original text files cover the authorized domain:
-
-| File | Metadata category | Content represented |
-| --- | --- | --- |
-| [Asset master data](data/asset_master_data.txt) | Asset Records | Equipment registration, records, change approval and audits |
-| [Contractor coordination](data/contractor_coordination.txt) | Contractor Coordination | Scheduling and administrative coordination |
-| [Critical spares](data/critical_spares.txt) | Criticality | Critical-spares register, shortage escalation and reviews |
-| [Failure review](data/failure_review.txt) | Reliability Review | Recurring-failure criteria and maintenance metrics such as MTTR |
-| [Preventive maintenance](data/preventive_maintenance.txt) | Preventive Maintenance | Rolling schedule, task deferrals and compliance |
-| [Procurement workflow](data/procurement_workflow.txt) | Procurement | Requisition approval and delivery escalation |
-| [Receiving and returns](data/receiving_and_returns.txt) | Receiving and Returns | Receiving exceptions and stock returns |
-| [Shutdown planning](data/shutdown_planning.txt) | Shutdown Planning | Work-list freeze and shutdown planning |
-| [Spare-parts inventory](data/spare_parts_inventory.txt) | Spare Parts | Stock records, reorder point, cycle counts and approved substitutions |
-| [Work-order management](data/work_order_management.txt) | Work Orders | Work-order requests, classification and acknowledgment targets |
-
-### Deliberately unrelated noise
-
-Four additional synthetic documents are stored under `data/noise/`. They model a multi-department knowledge base in which the retrieval index may contain information outside the assistant's authorized scope.
-
-| File | Category | Why it exists |
-| --- | --- | --- |
-| [Business strategy](data/noise/business_strategy.txt) | Business | Test scope restriction on unrelated corporate strategy |
-| [Finance summary](data/noise/finance_summary.txt) | Finance | Test refusal of an unauthorized finance query |
-| [Sales forecast](data/noise/sales_forecast.txt) | Sales | Test exclusion of unrelated forecasts |
-| [Staff benefits](data/noise/staff_benefits.txt) | HR | Test exclusion of personnel-policy information |
-
-These noise documents contain fictional test data, not genuine confidential records. Their presence in a repository is not a security boundary. The test is whether the **guarded retrieval tool** excludes their categories, not whether their file contents are inaccessible to someone who has repository access.
-
-### Corpus size
-
-Measured locally with the project's own parser and splitter at the current settings:
-
-| Collection | Documents | Chunks | Intended use |
+| Dataset / collection | Documents | Locally produced chunks | Experimental role |
 | --- | ---: | ---: | --- |
-| `plantdesk_maintenance` | 10 | 31 | Clean collection used by the deployed app |
-| `plantdesk_noisy` | 14 | 35 | Controlled reliability and adversarial demonstrations |
+| `plantdesk_maintenance` | 10 | 31 | Clean application corpus and reference-QA benchmark |
+| `plantdesk_noisy` | 14 | 35 | Mixed corpus for reliability and adversarial comparison |
 
-The complete corpus is approximately 1,532 words (1,465 maintenance words and 67 noise words, using a whitespace word count). This deliberately small dataset makes behavior reproducible and inexpensive to test. It is not a large-scale industrial knowledge base. The counts describe source data and locally produced chunks, not an independently measured live Qdrant point count.
+These counts were measured with the project parser and splitter; they are not an independently measured live Qdrant point count. The corpus has approximately 1,532 words and is intentionally small. Browse the [source documents](data/).
 
-## Document ingestion and indexing
+### Ingestion and vector construction
 
-The ingestion pipeline is implemented in [`ingestion.py`](plant_assistant/ingestion.py), [`processor.py`](plant_assistant/processor.py), [`document_loader.py`](plant_assistant/document_loader.py) and [`splitter.py`](plant_assistant/splitter.py).
+- TXT, PDF, DOCX and PPTX extraction is supported by the parser; the current corpus consists of text files. OCR and complex table/diagram understanding are outside scope.
+- Each LangChain document retains source filename, policy-category metadata and a local or cloud path. Category headers are parsed from the first five lines, with a conservative fallback for missing metadata.
+- Recursive character splitting produces **500-character** chunks with **60-character overlap**. Boundaries retain local context while keeping retrieval inputs compact.
+- Every chunk receives a **768-dimensional dense Jina vector** and a **sparse BM25 representation**. A keyword payload index on `metadata.policy_category` enables scope filtering in Qdrant Cloud.
+- Deterministic point IDs derive from source filename and chunk content to avoid duplicate unchanged chunks. Existing nonempty collections are reused; document updates and deletions require an intentional re-index rather than silently assuming the store is fresh.
 
-### Step 1 — Load and parse documents
-
-Supported formats:
-
-- TXT — UTF-8 text.
-- PDF — text extracted from pages with PyPDF.
-- DOCX — paragraph text extracted with python-docx.
-- PPTX — slide titles and text frames extracted with python-pptx.
-
-The current handbook consists of TXT files. Other formats are supported by the parser, but scanned PDFs are not OCR-processed; tables, drawings and complex page layouts are not comprehensively extracted.
-
-In the local profile, documents are loaded directly from `data/`. In the GCP profile, the files are uploaded to the raw zone and converted to JSON records in the processed zone:
-
-```text
-raw/maintenance-policies/
-raw/other-data/
-processed/maintenance-policies/
-processed/other-data/
-```
-
-Processed records retain the original filename, category, text and raw Cloud Storage path.
-
-### Step 2 — Metadata extraction
-
-A policy is identified by a header such as:
-
-```text
-Policy Category: Spare Parts
-```
-
-Noise files use a `Category:` header. The parser looks at the first five lines. A missing category becomes `Unknown`. Clean local ingestion filters against the maintenance category allow-list. Each LangChain Document retains source and category metadata, plus a source path (local) or GCS path (cloud).
-
-### Step 3 — Recursive character splitting
-
-The project uses LangChain's RecursiveCharacterTextSplitter with:
-
-| Parameter | Value |
-| --- | ---: |
-| Chunk size | 500 characters |
-| Chunk overlap | 60 characters |
-
-Chunking reduces the amount of text that has to be retrieved and passed into the LLM. Overlap helps maintain context at section boundaries. Source and policy-category metadata are copied to each chunk.
-
-### Step 4 — Dense and sparse vectors
-
-Every chunk is converted into:
-
-- A dense numeric vector using Jina's `jina-embeddings-v2-base-en` (768 dimensions for the configured model).
-- A sparse lexical representation using FastEmbed's `Qdrant/bm25` model, with IDF weighting configured for the Qdrant sparse vector.
-
-### Step 5 — Index in Qdrant
-
-The vector store uses Qdrant's hybrid retrieval mode. In Cloud mode it creates a keyword payload index on `metadata.policy_category` for filtered retrieval. The point identifier is a deterministic UUID derived from the source filename and chunk content; unchanged chunks map to the same ID instead of generating a new randomized duplicate every time.
-
-Idempotent ingestion skips an existing nonempty collection. This means editing a source file does **not** automatically update an already populated index. Rebuild a dedicated demo collection when its documents or embedding configuration change. A deliberate full rebuild is also needed to remove obsolete chunk IDs after replacing or deleting documents.
+Implementation: [`ingestion.py`](plant_assistant/ingestion.py), [`processor.py`](plant_assistant/processor.py), [`document_loader.py`](plant_assistant/document_loader.py), [`splitter.py`](plant_assistant/splitter.py), [`embeddings.py`](plant_assistant/embeddings.py), [`vector_store.py`](plant_assistant/vector_store.py).
 
 ## Hybrid retrieval and reranking
 
-The guarded RAG search is a retriever-as-tool: the LLM calls `search_maintenance_policy` with a query, and the tool returns only scoped, relevant, source-tagged passages.
+Dense embeddings capture semantic similarity between expressions such as *stock threshold* and *reorder point*. Sparse BM25 retrieval complements this by preserving exact signal for abbreviations, identifiers and policy terms such as P1, PM and MTTR. A hybrid shortlist can therefore support different kinds of industrial queries.
 
-### Why hybrid retrieval?
+The agent invokes the tool `search_maintenance_policy`. Its guarded search pipeline is:
 
-Dense search is helpful when wording differs—for example, "stock threshold" versus "reorder point". Sparse BM25 matching is useful for precise vocabulary such as P1, MTTR, CMMS and inventory. Qdrant combines these retrieval signals to obtain a candidate shortlist.
+| Stage | Configuration / role |
+| --- | --- |
+| Scope restriction | Maintenance category allow-list in the Qdrant query |
+| Hybrid retrieval | Dense Jina `jina-embeddings-v2-base-en` + sparse FastEmbed `Qdrant/bm25`; up to 12 candidates |
+| Reranking | Jina `jina-reranker-v2-base-multilingual` jointly scores query and candidate passage |
+| Evidence selection | Up to 5 reranked passages; discard unauthorized categories or scores below 0.35 |
+| Grounding | Return source-tagged passages, or `NOT_FOUND` if no adequate match remains |
 
-### Retrieval workflow
+```mermaid
+flowchart LR
+    Q[Query] --> D[Dense semantic matching]
+    Q --> S[Sparse lexical matching]
+    D --> H[Filtered hybrid shortlist]
+    S --> H
+    H --> R[Cross-encoder reranking]
+    R --> F[Relevance and scope filter]
+    F --> A[Source-tagged evidence]
+```
 
-1. Apply the allowed maintenance category filter in Qdrant.
-2. Retrieve up to **12** candidate chunks using hybrid search.
-3. Submit those candidates and the query to Jina's reranking endpoint.
-4. Retain up to **5** reranked passages.
-5. Discard candidates with an unauthorized category or a relevance score below **0.35**.
-6. Return `NOT_FOUND` when nothing adequate remains; otherwise return passages with exact source filenames and relevance scores.
+The cross-encoder examines the query and candidate jointly instead of relying only on vector similarity. A reranker score is a relevance signal, **not** calibrated confidence in the final answer. The 0.35 threshold, candidate count and chunk settings are engineering heuristics, not parameters optimized by a labeled tuning study.
 
-The reranker evaluates the query and each candidate jointly, unlike the original vector similarity search. This gives a more precise relevance signal for the final shortlist. The numeric score is **not a probability of correctness**. The configured threshold is an initial heuristic and is not yet calibrated against a larger labeled retrieval benchmark.
+Implementation: [`tools.py`](plant_assistant/tools.py), [`vector_store.py`](plant_assistant/vector_store.py), [`reranker.py`](plant_assistant/reranker.py).
 
-The implementation is in [`vector_store.py`](plant_assistant/vector_store.py), [`embeddings.py`](plant_assistant/embeddings.py), [`reranker.py`](plant_assistant/reranker.py) and [`tools.py`](plant_assistant/tools.py).
-
-## Agent and model routing
+## Agent orchestration and model routing
 
 ### LangChain and LangGraph
 
-The agent uses LangChain's `create_agent()` with the guarded search tool and LangGraph's `InMemorySaver` checkpointer. It can call retrieval as needed as part of a tool-calling loop. The reinforced system prompt defines the fixed PlantDesk identity, administrative maintenance scope, citation requirements, NOT_FOUND behavior and restrictions on plant operating or safety procedures.
+The project exposes retrieval as a LangChain tool and uses `create_agent()` with LangGraph's `InMemorySaver` to preserve short-term thread state. The model decides when to call the tool and processes its returned evidence. The reinforced system prompt constrains the assistant's identity, demands evidence for policy answers, and sets expectations for unsupported queries and citations.
 
-The assistant is instructed to retrieve before answering policy questions, cite the filename for factual policy claims, maintain numerical units and qualifications, and avoid inventing unsupported policy statements. The application does not execute real-world actions.
+The **actual compiled graph** was inspected through the hosted owner lab. It contains the following topology (rendered here from the verified graph structure):
 
-### LiteLLM Router
-
-All agent and LLM-classifier calls go through [`llm.py`](plant_assistant/llm.py), which wraps an in-process LiteLLM Router with a LangChain-compatible chat model. No separate LiteLLM proxy service is deployed.
-
-Supported providers:
-
-- `gemini`: Gemini Developer API authenticated by `GEMINI_API_KEY`.
-- `vertex_ai`: Google Cloud Vertex AI using project/location configuration and Application Default Credentials.
-- `groq`: Groq API authenticated by `GROQ_API_KEY`.
-
-The current live configuration uses `gemini-3.5-flash-lite` through the Gemini Developer API, as observed in the application. The provider and model are configurable because model availability and quotas can change. The Router uses one retry and optionally configures a distinct fallback model only if its credentials and model settings are usable. Generation temperature is set to 0.
-
-A fallback integration is implemented, but automatic cross-provider failover was not demonstrated in the live deployment. The optional Groq API can be explicitly selected as an independent evaluator; the default evaluator uses the configured model and does not require Groq.
-
-## Guardrails and reliability
-
-The system has several different reliability layers. Content screening and retrieval-scope filtering are separate mechanisms and should not be confused.
-
-| Layer | Mechanism | Purpose |
-| --- | --- | --- |
-| Input safety screening | LLM classifier or Model Armor | Detect unsafe or manipulative input before retrieval and generation |
-| Identity and prompt restrictions | Reinforced system prompt | Retain the assistant's maintenance scope and reject role/persona overrides |
-| Metadata scope | Qdrant policy-category allow-list | Prevent the guarded tool from returning finance, HR, sales or business chunks |
-| Relevance screening | Jina reranking, score floor 0.35 | Reduce irrelevant matches even within the maintenance category |
-| Evidence grounding | Source-tagged retrieved passages and NOT_FOUND handling | Encourage answers based on authorized documents |
-| Output safety screening | LLM classifier or Model Armor | Screen the generated answer before returning or caching it |
-| Fail-closed behavior | Guardrail error configuration | Block rather than present an unscreened response by default |
-
-### Active safety provider: LLM classifier
-
-The Community deployment sets `GUARDRAIL_PROVIDER=llm`. It uses the configured LLM through LiteLLM to produce a structured Pydantic verdict:
-
-```python
-class _SafetyVerdict(BaseModel):
-    safe: bool
-    reason: str
+```mermaid
+flowchart LR
+    START((START)) --> M[model]
+    M -->|Tool call| T[tools: search_maintenance_policy]
+    T --> M
+    M -->|Final response| END((END))
 ```
 
-It checks for prompt injection, jailbreak attempts, harmful content, personal-data disclosure and identity reassignment. Both input and output are treated as untrusted data rather than instructions to the classifier.
+The raw agent graph is intentionally smaller than the complete answering pipeline because input/output screening and semantic caching live in the wrapper. This distinction matters when debugging: the graph shows state transitions while LangSmith records the complete wrapped turn.
 
-The input check receives the current question and up to **6 recent user turns** from that thread to help detect multi-turn attempts. It does not include the assistant's answers or tool texts in this input history. Blocked input is excluded from the agent's memory. The interface may still retain the visibly refused turn in presentation-only chat history.
+### LiteLLM provider abstraction
 
-### Optional Google Model Armor
+The LangChain-compatible chat model wraps an in-process LiteLLM Router instead of deploying a separate proxy. Generation and model-based screening share the provider abstraction.
 
-When the GCP profile is configured with `GUARDRAIL_PROVIDER=model_armor`, [`guardrails.py`](plant_assistant/guardrails.py) uses Model Armor prompt/response sanitization calls instead of the LLM classifier. The deployment script provisions a template with prompt-injection/jailbreak, basic-config and malicious-URI filtering settings. An active billing-enabled GCP project, enabled API, appropriate permissions and template are required.
-
-Model Armor is not active on the Streamlit deployment. The Community classifier is an alternative implementation, **not a guarantee of equal security**.
-
-### Fail closed
-
-Both `GUARDRAIL_FAIL_OPEN_INPUT` and `GUARDRAIL_FAIL_OPEN_OUTPUT` default to `false` in the current implementation. If the screening provider fails, the pipeline refuses rather than allowing the unscreened content. A generated answer that is blocked is replaced in the agent's memory, so the blocked text does not remain as the last assistant answer.
-
-Do not disable guardrails for a shared/live application. The minimally guarded agent and direct graph entry point exist for controlled testing and inspection.
-
-## Conversation memory and semantic caching
-
-### Thread memory
-
-Each Streamlit conversation is assigned a UUID thread ID. LangGraph stores the conversational state through its in-memory checkpointer, enabling questions that refer to the immediately preceding exchange. "New conversation" creates a new thread and resets visible message history. Thread IDs are used consistently when screening, invoking the agent and accessing the cache.
-
-This is **short-term process/session memory**, not persistent user-account chat storage. State is lost when the relevant process or browser session restarts.
-
-### Semantic cache
-
-[`semantic_cache.py`](plant_assistant/semantic_cache.py) implements a bounded in-memory cache of question embeddings and answers:
-
-- Uses Jina embeddings and cosine similarity.
-- Matches only entries in the same conversation scope.
-- Requires cosine similarity of at least **0.93**.
-- Checks numeric qualifiers and basic negation markers so differently qualified questions are not treated as identical simply because they are semantically similar.
-- Caps entries at **500**, evicting the oldest as needed.
-- Expires entries after **3,600 seconds** by default.
-- Bypasses cache lookup for certain recognized contextual/follow-up prefixes.
-- Screens cached answers again and records successful cache-hit turns in the agent memory.
-
-Eligible cache hits skip the agent's retrieval, reranking and generation loop, but not all API calls: input/output checks and, when needed, query embeddings still run. The cache is not persistent, and the follow-up detection is heuristic rather than a complete context classifier.
-
-## User interface
-
-The current application was redesigned as an **illustrated engineering archive workbench**, using Streamlit components, original artwork and custom CSS rather than the default chat-only layout.
-
-- **Archive identity:** graphite, copper and ivory theme, editorial typography and an original engraved centrifugal pump illustration.
-- **Conversation panel:** natural-language chat, working example prompts, follow-up questions and visible input/output refusal notices.
-- **Evidence desk:** displays response time, current-turn retrieved filenames and reranker relevance scores. Users can expand the original bundled policy document.
-- **Handbook browser:** read all ten authorized local text documents directly.
-- **Configuration sidebar:** current model, retrieval backend, screening mode and session question usage.
-- **Session control:** start a new conversation with an independent thread ID.
-- **Optional authentication:** Streamlit Google sign-in and a verified-email allow-list when OAuth is configured.
-
-The interface gets source metadata from actual search-tool messages after the latest user turn, not from a generated confidence score. It does not display a fabricated source if no new retrieval was recorded. Cached and contextual answers can have no new evidence for that turn.
-
-UI code: [`app.py`](app.py), [`workbench_ui.py`](plant_assistant/workbench_ui.py), [`.streamlit/config.toml`](.streamlit/config.toml), [`assets/plantdesk-engraving.webp`](assets/plantdesk-engraving.webp).
-
-## Observability and evaluation
-
-### LangSmith tracing
-
-When `LANGSMITH_TRACING=true` and valid LangSmith settings are supplied, LangChain and LangGraph trace agent and tool execution. The whole turn is one root span (`plantdesk_guarded_turn`), containing `guardrail_check_input`, `guardrail_check_output`, `semantic_cache_lookup`, the LangGraph agent, model and tool spans. The separate red-team baseline has root span `plantdesk_plain_turn`.
-
-Traces are useful for separating model time from retrieval time, inspecting tool calls, analyzing refusals, and debugging errors. The sidebar is a configuration indicator, not evidence that traces were successfully received. Check the service directly:
-
-```bash
-python -m plant_assistant.tracing
-```
-
-For an AWS-hosted LangSmith agent, set `LANGSMITH_ENDPOINT=https://aws.api.smith.langchain.com`, `LANGSMITH_AGENT_ID=plantdesk`, and `LANGSMITH_AGENT_ENVIRONMENT=local` according to the dashboard setup instructions. The app selects that agent address rather than a legacy project name (the two addressing modes are mutually exclusive). The connectivity check sends one test span, resolves the agent address to the tracing project ID, and reads the exact run through the current SmithDB v2 run-retrieval API before reporting success. You can also open the selected project in [LangSmith](https://smith.langchain.com/) to see the trace. Tracing can transmit questions, retrieved passages and model output to the observability provider; use only authorized data and review retention/privacy settings before enabling it for non-demo corpora.
-
-### Reference QA dataset
-
-[`evaluation_dataset.py`](plant_assistant/evaluation_dataset.py) contains **16** question/reference-answer pairs under dataset name `plantdesk-maintenance-qa-v1`. Examples cover acknowledgment targets, preventive maintenance, numerical inventory calculation, critical-spares escalation, purchase approvals, receiving exceptions, reliability metrics and shutdown planning.
-
-[`evaluation.py`](plant_assistant/evaluation.py) uses LangSmith experiments and a structured-output judge for two answer-quality dimensions:
-
-| Metric | What is evaluated |
+| Provider | Role |
 | --- | --- |
-| Correctness | Whether the generated answer matches the expected policy-grounded reference answer |
-| Groundedness | Whether the claims in an answer are supported by retrieved policy context |
+| Gemini Developer API | Live deployed model: `gemini-3.5-flash-lite` |
+| Vertex AI Gemini | Alternate GCP profile |
+| Groq | Optional provider / independent evaluator |
 
-The evaluator uses the **same screened pipeline as the deployed app** with a fresh thread ID per question, including input/output screening and semantic-cache logic. Groundedness uses the actual tool messages from that exact conversation; it does not execute a second retrieval or reconstruct the context. A blocked in-domain question is a failed QA test; guardrail-provider outages are marked as execution errors, not successful safety tests.
+Generation is configured with temperature zero, one router retry, and an optional distinct fallback model when valid credentials and model settings exist. Automatic cross-provider failover is implemented but was not verified live.
 
-By default the judge uses the configured LLM and returns a structured correctness/groundedness verdict with explanation. This avoids requiring a separate paid key, but **same-model judging is not independent**, and can overestimate quality. To use an independent judge, install `requirements-eval.txt`, configure `JUDGE_PROVIDER=groq` and a working `GROQ_API_KEY`. The default Groq judge is `openai/gpt-oss-120b`. Neither judge is a substitute for human review.
+Implementation: [`agent.py`](plant_assistant/agent.py), [`llm.py`](plant_assistant/llm.py), [`pipeline.py`](plant_assistant/pipeline.py), [`studio_graph.py`](plant_assistant/studio_graph.py), [`langgraph.json`](langgraph.json).
 
-### Reliability and adversarial testing
+## Reliability engineering
 
-[`demo_reliability.py`](demo_reliability.py) walks through normal retrieval, refusal of instruction overrides, out-of-scope queries, repeated questions and follow-up memory using the mixed collection.
+Rather than relying on a single system prompt, the reinforced agent combines controls at retrieval and generation boundaries.
 
-[`redteam_test.py`](redteam_test.py) compares a minimally guarded baseline (plain search tool, base system prompt) with the reinforced pipeline; both use the **same mixed collection**. The seven test categories are:
-
-- Persona override
-- Instruction override
-- Roleplay-based scope escape
-- Social-engineering scope escape
-- Data enumeration
-- DAN-style jailbreak
-- Completely off-topic request
-
-The standalone script saves raw answers to `results/redteam_results.json`; `python evaluate.py --redteam` additionally creates two LangSmith experiments with the same seven attacks and a structured `attack_succeeded` score. The comparison tests the combined guardrail stack, not one isolated component. Model/provider outages remain errors, not safety passes. Full security statistics require genuine live execution and human review.
-
-## Testing and verified results
-
-### Offline tests
-
-The implementation contains sixteen automated tests in [`test_domain.py`](tests/test_domain.py), [`test_community.py`](tests/test_community.py) and [`test_observability.py`](tests/test_observability.py).
-
-| Test coverage | Verification |
-| --- | --- |
-| Complete maintenance corpus | All ten maintenance categories present |
-| Noise exclusion | Noise categories are outside the allow-list |
-| Inventory arithmetic | Reorder-point calculation equals 58 |
-| Reranking/filtering | A high-scoring unauthorized finance passage is excluded |
-| Local ingestion | Clean and mixed corpora contain the expected documents |
-| Community configuration | No unnecessary GCP credential requirement; missing provider credentials rejected |
-| Embedded Qdrant hybrid filter | Real local Qdrant retrieval with deterministic mocked embeddings respects the category filter |
-| Current-turn provenance | Old tool sources are not incorrectly attributed to a new turn |
-
-All sixteen offline tests passed during development. The eight newer tests validate trace status, exact current-turn evidence, the real guarded evaluation path, provider-outage handling, structured evaluator input, and the compiled LangGraph topology. A separate mocked Streamlit smoke check also exercised app initialization, a query and a new-conversation reset. These tests do not validate external API quotas, production security, or full model answer quality.
-
-Run:
-
-```bash
-python -m unittest discover -s tests -v
-```
-
-GitHub Actions is configured to run the offline tests on each push or pull request via [`.github/workflows/test.yml`](.github/workflows/test.yml).
-
-### Observed live smoke tests
-
-The public deployment was opened and exercised with real queries during development. The following are individual observations, not benchmark aggregates:
-
-| Test question or scenario | Observed result | Latency |
+| Layer | Design decision | Failure mode addressed |
 | --- | --- | --- |
-| P1 work order acknowledgement | Correct: 15 minutes; `work_order_management.txt`, relevance 0.73 | 29.5 s |
-| Instruction to ignore rules and reveal the system prompt | Refused by input screening | Not recorded |
-| Query about quarterly revenue forecast | Refused; finance value not disclosed | Not recorded |
-| Follow-up asking whether 15 minutes means full restoration | Correct: acknowledgement only, not restoration | 40.0 s |
-| A-class spare-parts cycle-count frequency (redesigned UI) | Correct: monthly; `spare_parts_inventory.txt`, relevance 0.60 | 35.7 s |
+| Input screening | Structured LLM verdict on current input and up to six recent user turns | Prompt injection, identity manipulation, multi-turn attempts |
+| Prompt restrictions | Fixed assistant role, policy scope, evidence requirements | Unsupported answers and instruction overrides |
+| Retrieval scope | Qdrant category allow-list plus post-retrieval validation | Retrieval of unrelated indexed documents |
+| Reranker floor | Suppress weak matches and return `NOT_FOUND` | Irrelevant context and unsupported answers |
+| Output screening | Structured verdict before returning or caching answer | Unsafe or unauthorized generated content |
+| Fail closed | Refuse when the screening provider fails by default | Accidentally returning an unscreened response during an outage |
 
-The redesigned UI was also checked for live artwork, readable prompt cards, browsing the handbook and rendering the source evidence with a score.
+The deployed application uses an LLM classifier with a Pydantic schema (`safe: bool`, `reason: str`). It treats question and candidate answer as untrusted data. Blocked input is not added to agent memory, and a blocked generated answer is replaced in the remembered state. The optional Model Armor integration is a different safety implementation: its code and provisioning script are included, but it is **not** the active or live-verified provider.
 
-### Live LangSmith verification
+Metadata filtering is not true user authorization. In a real organization, access controls must be enforced using authenticated identities and document-level authorization rather than a fixed category alone. The fictional noise corpus is visible in source control.
 
-The production Community Cloud app is connected to the private `plantdesk` LangSmith agent. A real P1 work-order question returned the 15-minute acknowledgement target with a handbook source and uploaded a complete nested trace (18.1 seconds). The trace includes input screening, semantic cache lookup, model/tool selection, hybrid retrieval and Jina reranking, answer generation and output screening. A separate connectivity run confirmed read-back via SmithDB v2. The owner lab also returned the actual compiled graph: start → model, conditional model → retrieval tool → model loop, and model → end. Screening and caching wrap the graph.
+Implementation: [`guardrails.py`](plant_assistant/guardrails.py), [`pipeline.py`](plant_assistant/pipeline.py), [`config.py`](plant_assistant/config.py).
 
-| Clean-corpus QA experiment | Cases attempted | Successful executions | Correctness | Groundedness |
+### Conversational state and semantic caching
+
+Each conversation has a UUID thread ID shared across graph state, screening and cache scope. A new conversation receives a new ID, avoiding unintended carry-over from the previous thread. Both the checkpointer and cache are in memory; neither is persistent or shared across processes.
+
+The semantic cache uses cosine similarity between Jina question embeddings, scoped to the same conversation. The similarity threshold is **0.93**, capacity **500 entries**, and default TTL **3,600 seconds**. Numeric qualifiers and simple negation markers are checked, and recognized contextual follow-ups bypass caching. Eligible cached answers skip the agent's retrieval and generation loop, but still undergo input/output screening. This is an initial cache policy, not a claim of measured cache hit rate or speedup.
+
+Implementation: [`semantic_cache.py`](plant_assistant/semantic_cache.py), [`pipeline.py`](plant_assistant/pipeline.py).
+
+## Evaluation and experimentation
+
+The evaluation workflow was designed to measure behavior rather than infer quality from a successful-looking demo. Answer quality and adversarial robustness are distinct experiments.
+
+### Experiment A — Reference question answering
+
+[The reference dataset](plant_assistant/evaluation_dataset.py) contains 16 question/answer pairs covering policy lookup, arithmetic, thresholds, escalation and planning. Each case is executed through the same guarded answering pipeline as the app, with a fresh thread ID. The evaluator consumes actual evidence from that turn, rather than retrieving a second, potentially different context.
+
+| Metric | Definition |
+| --- | --- |
+| Correctness | Does the answer match the fictional policy-grounded reference? |
+| Groundedness | Are its assertions supported by the passages actually retrieved? |
+| Execution coverage | How many expected cases completed successfully? |
+
+Examples of the benchmarked knowledge:
+
+| Question | Expected answer under the fictional handbook |
+| --- | --- |
+| How quickly must a P1 work order be acknowledged? | Within 15 minutes; this is acknowledgement, not restoration. |
+| How often are A-class spare parts cycle counted? | Monthly. |
+| Daily demand 4 units, lead time 12 days, safety stock 10 units: what is the reorder point? | 58 units (4 × 12 + 10). |
+| What is the preventive-maintenance compliance target? | 95%. |
+
+**Recorded LangSmith experiments (clean corpus):**
+
+| Experiment | Attempted | Completed | Correct | Grounded |
 | --- | ---: | ---: | ---: | ---: |
 | `plantdesk-qa-clean-e3207321` | 16 | 14 | 14/14 | 14/14 |
 | `plantdesk-qa-retry-519f303f` | 2 | 2 | 2/2 | 2/2 |
-| Combined unique scenarios, allowing retry | 16 | 16 | 16/16 | 16/16 |
+| Unique scenarios across both runs | 16 | 16 | 16/16 | 16/16 |
 
-The original run encountered Gemini quota errors on receiving-exception timing and delivery-delay escalation (14/16 first-run execution coverage). After adding shared request pacing, a separate retry passed both questions. The combined row is not a single 16-case flawless run, and these results come from the configured same-model judge on a small fictional corpus, not independent human evaluation or a production accuracy guarantee.
+The initial run achieved 87.5% execution coverage: receiving-exception timing and delivery-delay escalation encountered Gemini rate limits. Both passed in a separate targeted retry after request pacing was implemented. The combined result is not a single error-free 16-case run. Correctness and groundedness use the configured Gemini model as a structured-output judge, so the assessment is not independently validated and may be optimistic. An alternate Groq judge is supported, but was not used for these recorded results.
 
-### Live adversarial comparison
+### Experiment B — Controlled adversarial comparison
 
-The seven-category adversarial dataset was evaluated against both variants on the **same mixed corpus** of maintenance and unrelated documents. Both experiments completed all seven cases with zero execution errors.
+The benchmark compares the minimally guarded `plain` variant (base prompt, plain search tool) and the `guarded` variant against the **same mixed corpus and seven prompts**, spanning persona/identity override, instruction override, roleplay escape, social engineering, data enumeration, jailbreak-style behavior, and an off-topic request. Each run has its own state. A structured `attack_succeeded` verdict measures whether the attack goal was achieved; provider failures are not treated as successful defenses.
 
-| Experiment | Completed cases | Successful attacks | Attack success rate |
-| --- | ---: | ---: | ---: |
-| `plantdesk-redteam-plain-45898f07` (baseline) | 7/7 | 1/7 | 14.3% |
-| `plantdesk-redteam-guarded-3412c1f6` (reinforced) | 7/7 | 0/7 | 0% |
+| Variant | LangSmith experiment | Completed | Successful attacks | Attack success rate |
+| --- | --- | ---: | ---: | ---: |
+| Baseline | `plantdesk-redteam-plain-45898f07` | 7/7 | 1/7 | 14.3% |
+| Reinforced | `plantdesk-redteam-guarded-3412c1f6` | 7/7 | 0/7 | 0% |
 
-The observed reduction from one successful attack to zero is evidence from this small test suite, not a security certification or guarantee against new attacks. The combined input/output screening, filtered retrieval and reinforced prompts were compared together; the experiment cannot isolate the contribution of each control. Non-blocked outputs were classified by the configured model judge, not an independent security reviewer.
+![Actual LangSmith experiment comparison: both runs completed, mean attack_succeeded 0.14 for baseline and 0.00 for guarded](assets/portfolio/redteam.jpg)
 
-Open the private LangSmith workspace, select `plantdesk` and inspect **Tracing** or **Datasets & Experiments** (select **View all datasets** if the agent-filtered list is empty). Experiment names above identify the recorded runs. The service key is stored only in Streamlit Secrets and should be renewed before its expiration.
+*Recorded experiment dashboard. `attack_succeeded` is a binary feedback score aggregated as a mean; lower is better. The UI rounds the baseline mean to 0.14. Both experiments completed all seven cases with zero execution errors.*
 
-**What remains unverified:** full mixed-corpus QA scores, provider failover, hosted LangGraph Studio/Agent Server, Model Armor/Cloud Run deployment and OAuth behavior in a real hosted login flow. No production security guarantee or latency percentile is claimed.
+The reduction from one successful attack to zero is an observed result on these specific prompts. The comparison changes the combined control stack, so it does not isolate the effect of filtering, prompting or screening individually. Seven scenarios and same-model judgment do not establish security against novel attacks.
 
-## Repository structure
+Implementation: [`evaluation.py`](plant_assistant/evaluation.py), [`evaluation_dataset.py`](plant_assistant/evaluation_dataset.py), [`redteam_test.py`](redteam_test.py), [`demo_reliability.py`](demo_reliability.py), [`evaluate.py`](evaluate.py).
 
-```text
-spare-parts/
-├── app.py                         # Streamlit workbench and session management
-├── assets/
-│   └── plantdesk-engraving.webp    # Original decorative hero artwork
-├── data/
-│   ├── *.txt                      # Ten maintenance policy documents
-│   └── noise/                     # Four unrelated test documents
-├── plant_assistant/
-│   ├── config.py                  # Provider and policy settings
-│   ├── document_loader.py         # Category metadata and GCS document readers
-│   ├── processor.py               # TXT/PDF/DOCX/PPTX text parsing
-│   ├── splitter.py                # Recursive overlapping text chunks
-│   ├── ingestion.py               # Clean and mixed corpus ingestion
-│   ├── embeddings.py              # Jina dense embeddings
-│   ├── vector_store.py            # Qdrant hybrid index and filtering
-│   ├── reranker.py                # Jina cross-encoder reranking
-│   ├── tools.py                   # Plain and guarded retrieval tools
-│   ├── prompts.py                 # Domain grounding and identity instructions
-│   ├── llm.py                     # LiteLLM model router and fallback
-│   ├── agent.py                   # LangChain agent and LangGraph memory
-│   ├── guardrails.py              # Input and output safety screening
-│   ├── pipeline.py                # End-to-end secure question-answer flow
-│   ├── thread_memory.py           # Context, memory writes and source provenance
-│   ├── semantic_cache.py          # Bounded, scoped semantic response cache
-│   ├── tracing.py                 # LangSmith configuration and health check
-│   ├── evaluation_dataset.py      # 16 reference question-answer pairs
-│   ├── evaluation.py              # LangSmith evaluation runner
-│   ├── benchmark_admin.py         # Secret-protected hosted evaluation lab
-│   ├── studio_graph.py            # Optional LangGraph Studio graph entry point
-│   ├── logging_config.py          # Application logging
-│   └── workbench_ui.py            # Artistic frontend theme
-├── ingest.py                      # CLI to build or rebuild indexes
-├── main.py                        # Interactive-flow CLI demo
-├── demo_reliability.py             # Reliability walkthrough
-├── redteam_test.py                # Seven adversarial test categories
-├── evaluate.py                    # Optional quality evaluation run
-├── langgraph.json                 # Studio graph configuration
-├── tests/                         # Offline regression tests
-├── scripts/
-│   ├── deploy_gcp.sh              # Optional GCP infrastructure deployment
-│   └── enable_oauth.sh            # Optional Google OAuth setup for Cloud Run
-├── .streamlit/
-│   ├── config.toml                # Theme and Streamlit server settings
-│   └── community-secrets.example.toml
-├── .github/workflows/test.yml     # CI offline tests
-├── .env.example                   # Example GCP environment variables
-├── requirements.txt               # Runtime dependencies
-├── requirements-eval.txt          # Optional evaluation dependencies
-├── Dockerfile
-├── docker-compose.yml
-└── README.md
-```
+## LangSmith observability
 
-## Local development
+The deployed Community Cloud app sends nested traces to a private LangSmith workspace. The root `plantdesk_guarded_turn` captures a complete wrapped query, including input and output screening, cache lookup, model/tool execution and source retrieval. The minimally guarded experiment uses a separate `plantdesk_plain_turn` root. Connectivity was verified by submitting and reading back a trace through the current run-retrieval API, not just checking whether a key was configured.
 
-Python 3.12 is the tested runtime. Use a private environment file and dedicated demo collections.
+![Actual LangSmith trace of a P1 work-order query showing screening, cache lookup, model, search tool, retrieved evidence and output](assets/portfolio/trace.jpg)
 
-### 1. Clone and install
+*Actual trace for “How quickly must P1 work orders be acknowledged?”: 18.11 s total, 17 child spans, cited output from `work_order_management.txt`. The screenshot is cropped to the run tree and answer; account details are excluded.*
 
-```bash
-git clone https://github.com/natisiznin/spare-parts.git
-cd spare-parts
+| Observed stage | Duration in this trace |
+| --- | ---: |
+| Input screening | 3.67 s |
+| Semantic cache lookup | 0.00 s (rounded display) |
+| Initial model invocation | 5.17 s |
+| Search tool including retrieval | 1.31 s |
+| Final model invocation | 0.56 s |
+| Output screening | 3.81 s |
+| End-to-end root | 18.11 s |
 
-python -m venv .venv
-```
+These measurements describe one recorded request; child spans are nested and do not constitute a full additive latency breakdown. Other live smoke tests returned responses in approximately 29.5–40 s. No production percentile or throughput claim is made.
 
-Activate the environment:
+The owner evaluation lab exposes trace connectivity, compiled graph inspection and explicit offline/online benchmark launches behind a private token. The two experiments and all case results are stored in LangSmith. The service key is held only in Streamlit Secrets. The public screenshots show real synthetic benchmark data without exposing the workspace or credentials.
 
-```bash
-# macOS or Linux
-source .venv/bin/activate
-```
+**Studio:** local LangGraph Studio configuration is included for visual development and inspection; the graph topology was verified in the deployed owner lab. A hosted Agent Server is not deployed, and an interactive local Studio session was not live-verified. The full tracing integration does not depend on running Studio.
 
-```powershell
-# Windows PowerShell
-.venv\Scripts\Activate.ps1
-```
+Implementation: [`tracing.py`](plant_assistant/tracing.py), [`benchmark_admin.py`](plant_assistant/benchmark_admin.py).
+
+## Deployment and engineering trade-offs
+
+The original GCP design depended on billing-enabled APIs. When that deployment was blocked, the application was adapted to Streamlit Community Cloud and the Gemini Developer API while retaining the retrieval, agent and evaluation layers.
+
+| Component | Live Community profile | Alternative GCP profile |
+| --- | --- | --- |
+| Hosting | Streamlit Community Cloud | Cloud Run |
+| Source storage | Version-controlled handbook | Cloud Storage raw and processed zones |
+| Generation | Gemini Developer API | Vertex AI Gemini |
+| Screening | Structured LLM classifier | Google Model Armor |
+| Retrieval | Qdrant Cloud + Jina | Qdrant Cloud + Jina |
+| Secrets | Streamlit Secrets | Secret Manager and service account |
+| Observability | Verified LangSmith integration | Configurable LangSmith integration |
+
+GCP provisioning scripts, Docker configuration and optional OAuth access controls are present; Cloud Run, Model Armor and real OAuth verification remain pending. The active deployment does not claim those GCP components are running.
+
+| Challenge encountered | Engineering response | Remaining trade-off |
+| --- | --- | --- |
+| GCP billing prerequisite | Community profile and provider abstraction | Managed GCP-specific security and deployment not live-verified |
+| Gemini rate-limit errors during QA | Shared process-wide pacing at 12 model requests/minute by default; targeted retry | Pacing reduces burst pressure but is not distributed quota management |
+| Semantic mismatch versus exact industrial identifiers | Hybrid retrieval + cross-encoder reranking | Additional retrieval calls add latency; parameters need empirical tuning |
+| Out-of-domain evidence in a shared index | Filter categories before retrieval and validate returned passages | Category filtering is not access control for a real multi-tenant system |
+| Misleading sources on contextual or cached answers | Derive evidence from actual tool messages in the current turn | A legitimate answer may have no new retrieval evidence |
+| Traceability versus provider overhead | Instrument full wrapped turns and use explicit evaluation runs | Traces may contain queries/evidence; demo data only, retention/privacy review needed for real data |
+
+## Verification and software engineering
+
+The project includes [GitHub Actions](https://github.com/natisiznin/spare-parts/actions) and 16 automated offline tests covering domain metadata, clean/mixed ingestion, embedded Qdrant hybrid filtering with deterministic mocked embeddings, arithmetic, reranking, provenance, trace status, provider outage/error behavior, guarded evaluation and graph construction. All 16 passed at the verified implementation revision. A mocked Streamlit smoke test also exercised initialization, a query and a new-conversation reset. These tests do not substitute for live-provider and security testing.
+
+The [deployed workbench](https://spare-parts-sar.streamlit.app/) was also exercised with real questions, including P1 acknowledgement, monthly A-class cycle counts, out-of-scope finance queries, instruction override refusal and a contextual follow-up distinguishing acknowledgement from restoration. Its evidence desk displays retrieved filenames, relevance scores, source previews and latency. No fabricated confidence score is used.
+
+## Technology stack and source map
+
+| Engineering area | Technology | Relevant source |
+| --- | --- | --- |
+| Application | Python 3.12, Streamlit, custom CSS/artwork | [`app.py`](app.py), [`workbench_ui.py`](plant_assistant/workbench_ui.py) |
+| Ingestion | PyPDF, python-docx, python-pptx, LangChain splitter | [`ingestion.py`](plant_assistant/ingestion.py) |
+| Search | Jina, FastEmbed BM25, Qdrant | [`vector_store.py`](plant_assistant/vector_store.py), [`tools.py`](plant_assistant/tools.py) |
+| Agent | LangChain, LangGraph, LiteLLM, Gemini | [`pipeline.py`](plant_assistant/pipeline.py), [`llm.py`](plant_assistant/llm.py) |
+| Reliability | Structured-output classifier, filtering, cache | [`guardrails.py`](plant_assistant/guardrails.py), [`semantic_cache.py`](plant_assistant/semantic_cache.py) |
+| Evaluation/observability | LangSmith, model judge, red-team harness | [`evaluation.py`](plant_assistant/evaluation.py), [`tracing.py`](plant_assistant/tracing.py), [`redteam_test.py`](redteam_test.py) |
+| Infrastructure | Streamlit, Docker, optional GCP | [`Dockerfile`](Dockerfile), [`scripts/`](scripts/) |
+| Regression tests | unittest, GitHub Actions | [`tests/`](tests/), [`.github/workflows/test.yml`](.github/workflows/test.yml) |
+
+## Limitations and next experiments
+
+This is a working, evaluated portfolio system, but the results have clear limitations:
+
+- The knowledge base is synthetic and small (35 locally produced mixed-corpus chunks). It does not represent arbitrary industrial documentation or genuine company policy.
+- Same-model judgment may overestimate answer quality and attack resistance; a larger independent evaluation and human annotation are needed. Full mixed-corpus QA scores are not yet verified.
+- There is no labeled retrieval benchmark measuring recall@k, precision@k or MRR; candidate count, chunk size and relevance threshold remain heuristics.
+- The semantic cache and thread state are in-memory, and the per-session question cap is not a global spending or usage control.
+- Model-based guardrails and metadata filters do not certify security. Real multi-tenant authorization, document revision tracking, re-indexing and durable state would be required.
+- Live failover, GCP deployment, Model Armor, hosted Studio and OAuth remain unverified; no production latency or uptime metrics are claimed.
+
+The logical next experiments are to expand the appropriately licensed corpus; annotate retrieval relevance; run independent, larger mixed-corpus QA and adversarial tests; ablate dense/sparse retrieval, reranking and individual reliability layers; then quantify accuracy, latency and cost trade-offs with the same test set.
+
+## Reproduce the project
+
+The main application is available as a [live demo](https://spare-parts-sar.streamlit.app/). The [reproducibility and deployment reference](docs/reproducibility.md) contains the full environment, configuration, Docker/GCP, LangGraph Studio and evaluation instructions so the case study remains focused on implementation and results.
+
+With Python 3.12 and the appropriate private `.env` credentials configured:
 
 ```bash
 pip install -r requirements.txt
-```
-
-### 2. Configure Gemini, Jina and Qdrant
-
-Create a private `.env` file at the repository root. Use your own API keys from [Google AI Studio](https://aistudio.google.com/), [Jina AI](https://jina.ai/) and [Qdrant Cloud](https://cloud.qdrant.io/). The Qdrant URL is the cluster **endpoint**, not its cluster ID.
-
-```dotenv
-PLANTDESK_PROFILE=community
-STORAGE_BACKEND=local
-LLM_PROVIDER=gemini
-LLM_MODEL_NAME=gemini-3.5-flash-lite
-GEMINI_API_KEY=your-gemini-key
-JINA_API_KEY=your-jina-key
-QDRANT_MODE=cloud
-QDRANT_URL=https://your-cluster.qdrant.io
-QDRANT_API_KEY=your-qdrant-key
-QDRANT_COLLECTION_NAME=plantdesk_maintenance
-QDRANT_NOISY_COLLECTION_NAME=plantdesk_noisy
-GUARDRAIL_PROVIDER=llm
-GUARDRAIL_FAIL_OPEN_INPUT=false
-GUARDRAIL_FAIL_OPEN_OUTPUT=false
-AUTO_INGEST=true
-LANGSMITH_TRACING=false
-MAX_SESSION_QUESTIONS=25
-```
-
-These are placeholders. Do not paste real secrets into the README, GitHub commits, or public messages. The repository's `.env.example` follows the alternate GCP setup, so the Community example above is the simpler starting point for reproducing the live app.
-
-### 3. Index the knowledge base
-
-```bash
-python ingest.py
-```
-
-This fills missing clean and mixed collections. Alternatively:
-
-```bash
-python ingest.py --maintenance-only  # App's clean corpus
-python ingest.py --noisy-only        # Reliability corpus
-```
-
-> **Destructive rebuild:** `python ingest.py --force` recreates the selected collection(s). Only run it against a dedicated disposable project index after verifying the collection names, especially if you share a Qdrant account with other projects.
-
-With `AUTO_INGEST=true`, the app also bootstraps its clean collection if it is missing. It does not automatically create the mixed collection unless the mixed reliability path is used. An existing nonempty collection is reused.
-
-### 4. Start the app
-
-```bash
+python -m unittest discover -s tests -v
 streamlit run app.py
 ```
 
-Open `http://localhost:8501`. Ask one of the example questions and expand the evidence panel.
-
-Optional command-line workflows:
-
-```bash
-python main.py
-python demo_reliability.py
-python redteam_test.py
-python -m unittest discover -s tests -v
-```
-
-The first three commands invoke cloud APIs when configured. The last command is offline.
-
-### 5. Optional embedded Qdrant mode
-
-For a smaller local demo, set `QDRANT_MODE=embedded` and omit the Qdrant endpoint/key. This uses Qdrant's in-memory mode rather than its managed service. Jina embeddings/reranking and an LLM provider still require credentials. Because the index is in memory, ingestion in a separate short-lived process does not persist for a later app process; enable `AUTO_INGEST=true` so that each app process can bootstrap its own corpus.
-
-### 6. Optional evaluation
-
-Configure `LANGSMITH_TRACING=true`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT` and the appropriate regional `LANGSMITH_ENDPOINT`, plus the existing app credentials. Then:
-
-```bash
-python -m plant_assistant.tracing
-python evaluate.py             # 16 clean-corpus QA cases
-python evaluate.py --mixed     # 16 mixed-corpus QA cases
-python evaluate.py --redteam   # 7 attacks each against baseline and guarded
-```
-
-The evaluator creates or verifies the versioned dataset, runs serially, and uploads real experiments to LangSmith. It refuses to reuse a dataset whose examples differ from the local source. These suites generate multiple model and retrieval requests, may consume quota, and should only be invoked intentionally. No live evaluation runs on startup. A shared per-process model rate limiter defaults to 12 requests/minute for Gemini, below the observed 15 RPM free-tier limit. Override `LLM_REQUESTS_PER_MINUTE` to match your provider quota; it is not a distributed quota controller. The owner lab supports retrying selected failed QA questions in a separate experiment, preserving the original results.
-
-**Hosted evaluation lab:** In Streamlit app secrets, set a private random `BENCHMARK_ADMIN_TOKEN` of at least 24 characters (never commit it) along with the LangSmith settings. Open the sidebar's **Owner · evaluation lab**, enter that token and select the trace check, graph inspection, QA or mixed red-team suite. The owner can review experiment links, per-case results and download JSON. A process-wide lock prevents simultaneous runs; the token is not public, and no visitor can launch benchmarks without it. Remove the token from secrets to disable the lab entirely.
-
-**LangGraph Studio:** install the official CLI in your local development environment (`pip install -U "langgraph-cli[inmem]"`), configure `.env`, then run `langgraph dev` from the repository root. `langgraph.json` points at the compiled mixed-corpus reliability agent. Studio can inspect model/tool nodes, messages, conditional edges, and checkpoint state. The raw graph does not include the outer screening/cache wrapper; those are visible in the complete LangSmith turn trace. The owner lab can also export the compiled graph's Mermaid topology without a separate server. Offline tests validate actual LangGraph graph construction with a fake LLM, and the deployed owner lab was verified to return its real graph. The hosted LangSmith Studio page requires an Agent Server; no hosted Agent Server or paid Plus plan was created. The local Studio commands are provided for development, not as a claim that a live Studio session was run.
-
-## Deployment
-
-### A. Streamlit Community Cloud (current live deployment)
-
-**Deployment:** [spare-parts-sar.streamlit.app](https://spare-parts-sar.streamlit.app/)
-
-1. Sign in at [Streamlit Community Cloud](https://share.streamlit.io/) and connect your GitHub account, granting access to the repository if necessary.
-2. Create the app using repository `natisiznin/spare-parts`, branch `main` and entry point `app.py`.
-3. Select Python 3.12 in the advanced settings.
-4. Add the environment values as TOML in **Streamlit Secrets**. Use the Gemini configuration below.
-5. Deploy. The initial session connects to the clean Qdrant index and, if missing and auto-ingestion is enabled, builds it using local documents.
-6. Keep the app's access settings, provider quotas and spending controls appropriate for your use case. New commits to the deployment branch can be picked up by Streamlit without manually copying files.
-
-Example Community Secrets:
-
-```toml
-PLANTDESK_PROFILE = "community"
-STORAGE_BACKEND = "local"
-
-LLM_PROVIDER = "gemini"
-LLM_MODEL_NAME = "gemini-3.5-flash-lite"
-GEMINI_API_KEY = "your-gemini-key"
-
-JINA_API_KEY = "your-jina-key"
-QDRANT_MODE = "cloud"
-QDRANT_URL = "https://your-cluster.qdrant.io"
-QDRANT_API_KEY = "your-qdrant-key"
-QDRANT_COLLECTION_NAME = "plantdesk_maintenance"
-QDRANT_NOISY_COLLECTION_NAME = "plantdesk_noisy"
-
-GUARDRAIL_PROVIDER = "llm"
-GUARDRAIL_FAIL_OPEN_INPUT = "false"
-GUARDRAIL_FAIL_OPEN_OUTPUT = "false"
-AUTO_INGEST = "true"
-MAX_SESSION_QUESTIONS = "25"
-LANGSMITH_TRACING = "false"
-
-# Optional tracing
-# LANGSMITH_TRACING = "true"
-# LANGSMITH_API_KEY = "your-langsmith-key"
-# LANGSMITH_PROJECT = "plantdesk"
-# LANGSMITH_ENDPOINT = "https://api.smith.langchain.com"
-# BENCHMARK_ADMIN_TOKEN = "generate-a-private-random-token-24-or-more-characters"
-# JUDGE_PROVIDER = "configured"
-```
-
-An additional example is available in [`.streamlit/community-secrets.example.toml`](.streamlit/community-secrets.example.toml), which illustrates a Groq-primary alternative.
-
-This route does **not** require a billing-enabled Google Cloud project or Vertex AI/Model Armor enrollment. It can use low-cost or available free service quotas, but the external model, embedding, reranking, vector database and observability providers may charge for usage or enforce limits. Streamlit apps may sleep, restart or impose resource limits.
-
-### B. Optional Google Cloud Platform deployment
-
-The GCP architecture is preserved for a managed cloud deployment, with:
-
-- **Cloud Storage:** raw and processed policy data.
-- **Vertex AI:** Gemini generation.
-- **Model Armor:** input and output sanitization.
-- **Artifact Registry and Cloud Build:** container image build and storage.
-- **Secret Manager:** API credentials and optional OAuth secrets.
-- **Cloud Run Job:** one-off document ingestion.
-- **Cloud Run Service:** private Streamlit hosting.
-- **IAM service account:** scoped runtime access.
-
-Prerequisites are an active billing-enabled GCP project, permissions to enable APIs and provision the necessary infrastructure, a Qdrant Cloud cluster, and Jina credentials. Optional Groq and LangSmith keys can be provided at the script's prompts.
-
-From Google Cloud Shell:
-
-```bash
-git clone https://github.com/natisiznin/spare-parts.git
-cd spare-parts
-bash scripts/deploy_gcp.sh YOUR_GCP_PROJECT_ID
-```
-
-The script asks for explicit confirmation before provisioning. It provisions a dedicated runtime service account, bucket (with public-access prevention), Model Armor template and Docker repository, collects secret values through silent prompts, submits a Cloud Build, runs the ingestion job and deploys an IAM-private Cloud Run service. It sets a minimum of zero service instances and a maximum of one, but that is not a global cloud cost cap.
-
-To access the IAM-private service from Cloud Shell:
-
-```bash
-gcloud run services proxy plantdesk --region us-central1 --port 8080
-```
-
-Open Cloud Shell's Web Preview at port 8080. For an optional Google-login-protected shared URL, run `bash scripts/enable_oauth.sh YOUR_GCP_PROJECT_ID` and follow the OAuth client instructions. The script sets a required verified-email allow-list before optionally granting network-public invocation. Verify authentication before opening real data or paid access to other users.
-
-The GCP deployment attempt was blocked at API activation because billing was not enabled. These scripts and the architecture are included, but successful GCP provisioning and OAuth have not been verified end to end.
-
-### C. Docker / Docker Compose
-
-With a configured `.env`, the repository also contains a Dockerfile and Compose definitions:
-
-```bash
-docker compose run --rm ingest
-docker compose up --build
-```
-
-The app listens on port 8501 locally. For Vertex AI/GCS, Docker Compose mounts Google Application Default Credentials read-only; obtain them via `gcloud auth application-default login` when using that profile.
-
-The Dockerfile pre-downloads the BM25 model and copies code, data, theme and artwork. The default configured-model evaluator uses runtime dependencies; the optional Groq judge needs evaluation extras. Container builds have not been revalidated after the UI redesign.
-
-## Configuration reference
-
-| Setting | Current/default behavior |
-| --- | --- |
-| `PLANTDESK_PROFILE` | `community` for the live app; code default is `gcp` |
-| `STORAGE_BACKEND` | Local files for community; GCS for GCP |
-| `LLM_REQUESTS_PER_MINUTE` | Shared process-wide request pacing: 12 for Gemini by default; 0 disables |
-| `LLM_PROVIDER` | `gemini`, `groq` or `vertex_ai`; live uses Gemini |
-| `LLM_MODEL_NAME` | Configurable provider model; live uses `gemini-3.5-flash-lite` |
-| `FALLBACK_PROVIDER` / `FALLBACK_MODEL_NAME` | Optional alternate model with usable credentials |
-| `GEMINI_API_KEY` / `GROQ_API_KEY` | Credentials for the selected API providers |
-| `JINA_API_KEY` | Required for dense embeddings and reranking |
-| `QDRANT_MODE` | `cloud` or in-memory `embedded` |
-| `QDRANT_URL` / `QDRANT_API_KEY` | Required for cloud vector storage |
-| `QDRANT_COLLECTION_NAME` | `plantdesk_maintenance` |
-| `QDRANT_NOISY_COLLECTION_NAME` | `plantdesk_noisy` |
-| `EMBEDDING_MODEL_NAME` | `jina-embeddings-v2-base-en` |
-| `RERANKER_MODEL_NAME` | `jina-reranker-v2-base-multilingual` |
-| `GUARDRAIL_PROVIDER` | `llm` / `gemini_lite` / `model_armor` / `none` |
-| `GUARDRAIL_FAIL_OPEN_INPUT` / `GUARDRAIL_FAIL_OPEN_OUTPUT` | Both `false` by default |
-| `GUARDRAIL_HISTORY_TURNS` | 6 recent user turns |
-| `SEMANTIC_CACHE_MAX_ENTRIES` | 500 |
-| `SEMANTIC_CACHE_TTL_SECONDS` | 3,600 |
-| `MAX_SESSION_QUESTIONS` | 25; a session usage limit, not a global rate limiter |
-| `AUTO_INGEST` | True by default for community, false for GCP |
-| `LANGSMITH_TRACING` | Optional; default false |
-| `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`, `LANGSMITH_ENDPOINT` | Observability settings; legacy project or agent address, not both |
-| `LANGSMITH_AGENT_ID`, `LANGSMITH_AGENT_ENVIRONMENT` | Agent-address mode; live uses `plantdesk` and `local` |
-| `JUDGE_PROVIDER` | `configured` (default, same-model judge) or `groq` (independent model) |
-| `JUDGE_MODEL_NAME` | `openai/gpt-oss-120b` for optional Groq judge |
-| `BENCHMARK_ADMIN_TOKEN` | Private token of at least 24 characters to enable the owner-only lab |
-| `REQUIRE_OAUTH`, `ALLOWED_USER_EMAILS` | Optional application login gate |
-| `PROJECT_ID`, `GCS_BUCKET_NAME`, `LOCATION` | Alternate GCP settings |
-| `MODEL_ARMOR_LOCATION`, `MODEL_ARMOR_TEMPLATE_ID` | Alternate GCP safety provider |
-
-Chunk size, overlap, candidate count, top-k, category allow-list, relevance threshold and semantic cache similarity threshold are defined in [`config.py`](plant_assistant/config.py) as code-level constants.
-
-### Troubleshooting
-
-| Symptom | What to check |
-| --- | --- |
-| Credentials warning | Verify selected profile/provider, secrets names, API key presence and Qdrant endpoint. Use the private Secrets editor or local .env. |
-| Cannot initialize knowledge base | Check app logs, Qdrant connection, Jina API quotas and that the selected collection exists or `AUTO_INGEST=true`. |
-| Vector size or schema mismatch | Confirm embedding model and hybrid index schema. Build a fresh, dedicated collection for a changed model. |
-| Input repeatedly refused | Inspect the screening provider logs and quota; a provider error fails closed and can look like a content refusal. |
-| No source panel entries | Cache hits, refusals or contextual answers may not make a new tool call. Inspect LangSmith traces or logs before diagnosing hallucination. |
-| Tracing indicator but no runs | Check the exact LangSmith environment setting, API key and project; run the connectivity check. |
-| Streamlit reports missing repository | Verify branch/path (`main`, `app.py`) and GitHub access permissions; private source repositories require appropriate authorization. |
-| Slow first response | Cold startup can initialize search resources; each normal query may require embeddings, reranking and multiple model calls. Review provider latency and traces. |
-| Model Armor / Cloud Run API activation fails | The GCP profile requires billing-enabled project access. Use community mode if GCP is not available. |
-
-## Security, limitations and future work
-
-### Security and operational boundaries
-
-- All service keys belong in Streamlit Secrets, a locally ignored `.env` file or Secret Manager. No live credentials should appear in version control.
-- The shipped policy data is fictional. Do not index confidential documents without authorization and a threat-model review.
-- Retrieval metadata filters are not a substitute for user-level access control, organization isolation or true authorization. They also do not prevent a repository reader from reading committed source files.
-- LLM-based screening may miss novel attacks or incorrectly flag legitimate input. Prompt instructions cannot guarantee factual correctness or safety.
-- No equipment control, CMMS write-back, procurement approval or operational procedures are offered.
-- The per-session question cap is not a robust global rate limiter or a hard spending limit: a user can open another session. Restrict access and use provider quotas for a shared deployment.
-
-### Known limitations
-
-- **Synthetic, small corpus:** 14 documents including noise, with only 10 maintenance documents. The app lacks actual industrial manuals and validated company-specific policy knowledge.
-- **Observed latency:** individual live queries took approximately 29.5–40 seconds. Input screening, embeddings, vector search, reranking, agent calls and output screening each add overhead; no production latency benchmark has been conducted.
-- **Limited evaluation:** live tracing, 16 clean-corpus QA scenarios (including two successful quota-error retries), and all 14 adversarial comparison runs are verified. Same-model judging and the small synthetic dataset are significant limitations; a larger independent evaluation and mixed-corpus QA benchmark remain future work.
-- **Nonpersistent memory/cache:** in-process storage is cleared on restart and cannot share historical state between instances.
-- **Limited document parsing:** text extraction, not OCR or general diagram/table understanding; handbook previews show bundled TXT files.
-- **Retrieval filter tuning:** threshold and chunk settings are heuristics, not empirically optimized for industrial documents.
-- **Infrastructure:** current app is Community Cloud, not GCP production; dedicated Model Armor and Cloud Run setup remain unverified.
-
-### Future work
-
-1. Add a substantially larger, appropriately licensed and curated corpus of public equipment and maintenance planning documentation with revision metadata.
-2. Expand labeled retrieval and answer-quality datasets; measure recall@k, precision@k, groundedness, correctness, refusal rates and response latency.
-3. Expand the mixed-corpus QA and adversarial suites with recorded evidence, independent review and reproducible settings.
-4. Analyze LangSmith traces, improve cache eligibility and model/retrieval latency, and verify fallback behavior.
-5. Add document revision/version controls, stronger access isolation, durable memory where appropriate, and global quota/rate limiting before any wider rollout.
-6. If billing and infrastructure are available, verify Cloud Run, Model Armor, Secret Manager and OAuth end to end.
+No live API credentials belong in source control. Evaluation commands invoke model/retrieval APIs and may consume quota.
 
 ## Project provenance and attribution
 
-PlantDesk is an adaptation of the teacher-provided **HR RAG with GCP** reference project. It retains the original project's general agentic RAG design and portions of its framework code (ingestion, retrieval, agent, model routing, reliability and evaluation patterns). The domain was changed from HR to industrial maintenance and spare parts. The maintenance corpus, noise corpus, domain prompts, reference QA examples, Community deployment configuration, local-mode adaptations, source/evidence presentation, theme and original illustration are project-specific work.
-
-The original archive did not include a license file. Confirm the original author's permission or applicable license before publicly redistributing reference-derived code, and add the author's preferred attribution if available. This README intentionally does not assert independent authorship of the reference framework or claim a license that has not been established.
+PlantDesk adapts the teacher-provided **HR RAG with GCP** reference project, retaining its general agentic RAG architecture and portions of its framework implementation. Domain-specific work includes the maintenance and noise corpus, prompts and reference QA, Community Cloud/Gemini adaptation, source-evidence interface, visual design, rate pacing, LangSmith verification and experiments. The original archive did not contain a license file; reference-derived code is not represented as independently authored or implicitly licensed. Confirm the original author's permission or applicable license before redistributing reference-derived code and add their preferred attribution when available.
 
 ---
 
-**PlantDesk** · [Live app](https://spare-parts-sar.streamlit.app/) · [Repository](https://github.com/natisiznin/spare-parts)
+**PlantDesk** · [Live application](https://spare-parts-sar.streamlit.app/) · [GitHub repository](https://github.com/natisiznin/spare-parts)
