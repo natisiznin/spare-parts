@@ -357,9 +357,6 @@ streamlit run app.py
 
 No live API credentials belong in source control. Evaluation commands invoke model/retrieval APIs and may consume quota.
 
-## Project provenance and attribution
-
-PlantDesk adapts the teacher-provided **HR RAG with GCP** reference project, retaining its general agentic RAG architecture and portions of its framework implementation. Domain-specific work includes the maintenance and noise corpus, prompts and reference QA, Community Cloud/Gemini adaptation, source-evidence interface, visual design, rate pacing, LangSmith verification and experiments. The original archive did not contain a license file; reference-derived code is not represented as independently authored or implicitly licensed. Confirm the original author's permission or applicable license before redistributing reference-derived code and add their preferred attribution when available.
 
 ---
 
