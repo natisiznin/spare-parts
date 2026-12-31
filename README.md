@@ -406,7 +406,7 @@ Traces are useful for separating model time from retrieval time, inspecting tool
 python -m plant_assistant.tracing
 ```
 
-For an AWS-hosted LangSmith agent, set `LANGSMITH_ENDPOINT=https://aws.api.smith.langchain.com`, `LANGSMITH_AGENT_ID=plantdesk`, and `LANGSMITH_AGENT_ENVIRONMENT=local` according to the dashboard setup instructions. The app selects that agent address rather than a legacy project name (the two addressing modes are mutually exclusive). The connectivity check uses the configured client to send one test span and reads back that specific run before reporting success. You can also open the selected project in [LangSmith](https://smith.langchain.com/) to see the trace. Tracing can transmit questions, retrieved passages and model output to the observability provider; use only authorized data and review retention/privacy settings before enabling it for non-demo corpora.
+For an AWS-hosted LangSmith agent, set `LANGSMITH_ENDPOINT=https://aws.api.smith.langchain.com`, `LANGSMITH_AGENT_ID=plantdesk`, and `LANGSMITH_AGENT_ENVIRONMENT=local` according to the dashboard setup instructions. The app selects that agent address rather than a legacy project name (the two addressing modes are mutually exclusive). The connectivity check sends one test span, resolves the agent address to the tracing project ID, and reads the exact run through the current SmithDB v2 run-retrieval API before reporting success. You can also open the selected project in [LangSmith](https://smith.langchain.com/) to see the trace. Tracing can transmit questions, retrieved passages and model output to the observability provider; use only authorized data and review retention/privacy settings before enabling it for non-demo corpora.
 
 ### Reference QA dataset
 
@@ -443,7 +443,7 @@ The standalone script saves raw answers to `results/redteam_results.json`; `pyth
 
 ### Offline tests
 
-The implementation contains fifteen automated tests in [`test_domain.py`](tests/test_domain.py), [`test_community.py`](tests/test_community.py) and [`test_observability.py`](tests/test_observability.py).
+The implementation contains sixteen automated tests in [`test_domain.py`](tests/test_domain.py), [`test_community.py`](tests/test_community.py) and [`test_observability.py`](tests/test_observability.py).
 
 | Test coverage | Verification |
 | --- | --- |
@@ -456,7 +456,7 @@ The implementation contains fifteen automated tests in [`test_domain.py`](tests/
 | Embedded Qdrant hybrid filter | Real local Qdrant retrieval with deterministic mocked embeddings respects the category filter |
 | Current-turn provenance | Old tool sources are not incorrectly attributed to a new turn |
 
-All fifteen offline tests passed during development. The seven newer tests validate trace status, exact current-turn evidence, the real guarded evaluation path, provider-outage handling, structured evaluator input, and the compiled LangGraph topology. A separate mocked Streamlit smoke check also exercised app initialization, a query and a new-conversation reset. These tests do not validate external API quotas, production security, or full model answer quality.
+All sixteen offline tests passed during development. The eight newer tests validate trace status, exact current-turn evidence, the real guarded evaluation path, provider-outage handling, structured evaluator input, and the compiled LangGraph topology. A separate mocked Streamlit smoke check also exercised app initialization, a query and a new-conversation reset. These tests do not validate external API quotas, production security, or full model answer quality.
 
 Run:
 
@@ -644,7 +644,7 @@ python evaluate.py --mixed     # 16 mixed-corpus QA cases
 python evaluate.py --redteam   # 7 attacks each against baseline and guarded
 ```
 
-The evaluator creates or verifies the versioned dataset, runs serially, and uploads real experiments to LangSmith. It refuses to reuse a dataset whose examples differ from the local source. These suites generate multiple model and retrieval requests, may consume quota, and should only be invoked intentionally. No live evaluation runs on startup.
+The evaluator creates or verifies the versioned dataset, runs serially, and uploads real experiments to LangSmith. It refuses to reuse a dataset whose examples differ from the local source. These suites generate multiple model and retrieval requests, may consume quota, and should only be invoked intentionally. No live evaluation runs on startup. A shared per-process model rate limiter defaults to 12 requests/minute for Gemini, below the observed 15 RPM free-tier limit. Override `LLM_REQUESTS_PER_MINUTE` to match your provider quota; it is not a distributed quota controller. The owner lab supports retrying selected failed QA questions in a separate experiment, preserving the original results.
 
 **Hosted evaluation lab:** In Streamlit app secrets, set a private random `BENCHMARK_ADMIN_TOKEN` of at least 24 characters (never commit it) along with the LangSmith settings. Open the sidebar's **Owner · evaluation lab**, enter that token and select the trace check, graph inspection, QA or mixed red-team suite. The owner can review experiment links, per-case results and download JSON. A process-wide lock prevents simultaneous runs; the token is not public, and no visitor can launch benchmarks without it. Remove the token from secrets to disable the lab entirely.
 
@@ -754,6 +754,7 @@ The Dockerfile pre-downloads the BM25 model and copies code, data, theme and art
 | --- | --- |
 | `PLANTDESK_PROFILE` | `community` for the live app; code default is `gcp` |
 | `STORAGE_BACKEND` | Local files for community; GCS for GCP |
+| `LLM_REQUESTS_PER_MINUTE` | Shared process-wide request pacing: 12 for Gemini by default; 0 disables |
 | `LLM_PROVIDER` | `gemini`, `groq` or `vertex_ai`; live uses Gemini |
 | `LLM_MODEL_NAME` | Configurable provider model; live uses `gemini-3.5-flash-lite` |
 | `FALLBACK_PROVIDER` / `FALLBACK_MODEL_NAME` | Optional alternate model with usable credentials |

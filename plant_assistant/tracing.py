@@ -86,7 +86,8 @@ def check_langsmith_tracing() -> tuple[bool, str]:
 
         client = Client(api_key=config.LANGSMITH_API_KEY, api_url=config.LANGSMITH_ENDPOINT)
 
-        import time
+        import asyncio
+        from datetime import datetime, timezone
         import uuid
         from langsmith import tracing_context
 
@@ -95,6 +96,7 @@ def check_langsmith_tracing() -> tuple[bool, str]:
         from langsmith.address import resolve_destination
         project, address = resolve_destination()
         run_id = uuid.uuid4()
+        start_time = datetime.now(timezone.utc)
 
         @traceable(name="langsmith_connectivity_check")
         def _ping() -> str:
@@ -103,18 +105,31 @@ def check_langsmith_tracing() -> tuple[bool, str]:
         with tracing_context(enabled=True, client=client, project_name=project, address=address):
             _ping(langsmith_extra={"run_id": run_id})
         client.flush()
-        # An authenticated read of the precise newly created run is stronger
-        # evidence than a successful background queue submission.
-        for attempt in range(6):
-            try:
-                run = client.read_run(run_id)
-                if run.outputs:
-                    return True, f"Verified trace {run_id} in the selected LangSmith destination."
-            except Exception:
-                if attempt == 5:
-                    raise
-            time.sleep(1.5)
-        return False, "Test run was submitted but its output has not been confirmed."
+
+        # SmithDB v2 requires a project UUID and explicit field selection.
+        # Resolve the modern agent address to its tracing project, avoiding
+        # the deprecated GET /runs/{id} endpoint.
+        async def verify():
+            for attempt in range(6):
+                try:
+                    if address is not None:
+                        resolved = await client.sessions.resolve(**address)
+                        project_id = resolved.session_id
+                    else:
+                        project_id = str(client.read_project(project_name=project).id)
+                    run = await client.runs.retrieve(
+                        str(run_id), project_id=str(project_id),
+                        selects=["ID", "OUTPUTS"], start_time=start_time,
+                    )
+                    if run.outputs:
+                        return True, f"Verified trace {run_id} in the selected LangSmith destination."
+                except Exception:
+                    if attempt == 5:
+                        raise
+                await asyncio.sleep(1.5)
+            return False, "Test run was submitted but its output has not been confirmed."
+
+        return asyncio.run(verify())
 
     except Exception as exc:  # noqa: BLE001 — this is a health check, report anything
         return False, f"LangSmith connectivity check failed ({type(exc).__name__}). Check the key, endpoint, workspace and project."

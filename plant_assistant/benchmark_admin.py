@@ -55,9 +55,17 @@ def render():
                     st.error("Invalid token.")
             if not st.session_state.get("benchmark_authorized"):
                 return
-            mode = st.selectbox("Suite", ["Tracing connectivity", "Inspect compiled graph", "16 QA · clean", "16 QA · mixed", "7 attacks × 2 · mixed"])
+            mode = st.selectbox("Suite", ["Tracing connectivity", "Inspect compiled graph", "16 QA · clean", "16 QA · mixed", "Retry selected QA cases", "7 attacks × 2 · mixed"])
+            retry_questions = None
+            if mode == "Retry selected QA cases":
+                from plant_assistant.evaluation_dataset import TEST_CASES
+                prior = st.session_state.get("benchmark_report", [])
+                failed = {row["question"] for report in prior for row in report["rows"] if row["error"] or "correctness" not in row or "groundedness" not in row}
+                known = [c["question"] for c in TEST_CASES]
+                retry_questions = st.multiselect("Questions to retry", known, default=[q for q in known if q in failed])
+                st.caption("Retry cases are recorded in a separate experiment; the original results remain unchanged.")
             st.caption("Live suites use your existing AI/API quota and send synthetic benchmark inputs, answers and evidence to your LangSmith workspace. Run one at a time.")
-            run = st.button("Run selected suite", key="benchmark_run")
+            run = st.button("Run selected suite", key="benchmark_run", disabled=mode == "Retry selected QA cases" and not retry_questions)
             if st.button("Lock evaluation"):
                 st.session_state.pop("benchmark_authorized", None)
                 st.session_state.pop("benchmark_report", None)
@@ -83,7 +91,7 @@ def render():
                             else:
                                 from plant_assistant.evaluation import run_evaluation, run_redteam
                                 results = run_redteam() if mode.startswith("7 attacks") else {
-                                    "quality": run_evaluation(mixed="mixed" in mode)}
+                                    "quality": run_evaluation(mixed="mixed" in mode, questions=retry_questions)}
                                 st.session_state["benchmark_report"] = [_summarize(r) for r in results.values()]
                     except Exception:
                         logging.exception("Evaluation console run failed")

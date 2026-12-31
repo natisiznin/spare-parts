@@ -41,6 +41,20 @@ class ObservabilityTests(unittest.TestCase):
         utils.get_env_var.cache_clear()
         utils.get_tracer_project.cache_clear()
 
+    def test_request_limiter_is_shared_and_configurable(self):
+        from plant_assistant.llm import _shared_rate_limiter
+        try:
+            with patch.object(config, "LLM_REQUESTS_PER_MINUTE", 12):
+                _shared_rate_limiter.cache_clear()
+                limiter = _shared_rate_limiter()
+                self.assertIs(limiter, _shared_rate_limiter())
+                self.assertAlmostEqual(limiter.requests_per_second, 0.2)
+            with patch.object(config, "LLM_REQUESTS_PER_MINUTE", 0):
+                _shared_rate_limiter.cache_clear()
+                self.assertIsNone(_shared_rate_limiter())
+        finally:
+            _shared_rate_limiter.cache_clear()
+
     def test_context_current_turn_exact(self):
         agent = Mock()
         agent.get_state.return_value = Mock(values={"messages": [

@@ -23,6 +23,8 @@ Default Credentials, exactly as a direct Gemini call would use.
 
 import litellm
 from langchain_litellm import ChatLiteLLMRouter
+from langchain_core.rate_limiters import InMemoryRateLimiter
+from functools import lru_cache
 from litellm import Router
 
 from plant_assistant import config
@@ -70,10 +72,16 @@ def _get_router() -> Router:
     return _router
 
 
+@lru_cache(maxsize=1)
+def _shared_rate_limiter():
+    rpm = config.LLM_REQUESTS_PER_MINUTE
+    return InMemoryRateLimiter(requests_per_second=rpm / 60, check_every_n_seconds=0.1, max_bucket_size=1) if rpm > 0 else None
+
+
 def get_llm():
     """The configured primary and optional fallback model, with one retry policy.
 
     A LangChain chat model (supports tool calling and structured output), so
     agent.py and guardrails.py use it unchanged. temperature=0 is set once
     here — the single source of truth for both backends."""
-    return ChatLiteLLMRouter(router=_get_router(), model_name=_PRIMARY_GROUP, temperature=0)
+    return ChatLiteLLMRouter(router=_get_router(), model_name=_PRIMARY_GROUP, temperature=0, rate_limiter=_shared_rate_limiter())

@@ -17,6 +17,8 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 FALLBACK_PROVIDER = os.getenv("FALLBACK_PROVIDER", ("gemini" if GEMINI_API_KEY else "groq") if PROFILE == "community" else "groq").strip().lower()
 QDRANT_MODE = os.getenv("QDRANT_MODE", "cloud").strip().lower()
 MAX_SESSION_QUESTIONS = int(os.getenv("MAX_SESSION_QUESTIONS", "25"))
+# Shared process-wide rate limit; preserve headroom below a 15 RPM Gemini free-tier quota.
+LLM_REQUESTS_PER_MINUTE = float(os.getenv("LLM_REQUESTS_PER_MINUTE", "12" if LLM_PROVIDER == "gemini" else "0"))
 
 ## GCP
 

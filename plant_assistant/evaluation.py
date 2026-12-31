@@ -100,11 +100,21 @@ def _quality_evaluator(judge):
     return evaluate
 
 
-def run_evaluation(*, mixed=False, progress=None):
+def run_evaluation(*, mixed=False, progress=None, questions=None):
     """Run all 16 QA pairs through the real guarded path; upload actual experiment."""
     enable_tracing()
     client = Client()
     dataset = _ensure_dataset(client, DATASET_NAME, TEST_CASES)
+    data = dataset.name
+    case_count = len(TEST_CASES)
+    if questions is not None:
+        selected = set(questions)
+        known = {c["question"] for c in TEST_CASES}
+        if not selected or not selected <= known:
+            raise ValueError("Select one or more known benchmark questions.")
+        data = [example for example in client.list_examples(dataset_id=dataset.id)
+                if example.inputs["question"] in selected]
+        case_count = len(data)
     agent, cache = build_reliability_assistant() if mixed else build_plant_assistant()
     judge, label = _judge_llm()
     completed = 0
@@ -114,15 +124,16 @@ def run_evaluation(*, mixed=False, progress=None):
         result = _result(agent, cache, inputs)
         completed += 1
         if progress:
-            progress(completed, len(TEST_CASES))
+            progress(completed, case_count)
         return result
 
-    return client.evaluate(target, data=dataset.name, evaluators=[_quality_evaluator(judge)],
-                           experiment_prefix="plantdesk-qa-mixed" if mixed else "plantdesk-qa-clean",
+    return client.evaluate(target, data=data, evaluators=[_quality_evaluator(judge)],
+                           experiment_prefix="plantdesk-qa-retry" if questions is not None else ("plantdesk-qa-mixed" if mixed else "plantdesk-qa-clean"),
                            metadata={"judge": label, "corpus": "mixed" if mixed else "clean",
                                      "guardrail": config.GUARDRAIL_PROVIDER,
-                                     "provider": config.LLM_PROVIDER, "model": config.LLM_MODEL_NAME},
-                           max_concurrency=0, description="16 independent guarded QA turns; exact tool outputs.")
+                                     "provider": config.LLM_PROVIDER, "model": config.LLM_MODEL_NAME, "selected_case_count": case_count,
+                                     "retry_subset": questions is not None},
+                           max_concurrency=0, description=f"{case_count} independent guarded QA turns; exact tool outputs.")
 
 
 def run_redteam(*, progress=None):
