@@ -47,8 +47,23 @@ def enable_tracing() -> None:
         os.environ["LANGSMITH_ENDPOINT"] = config.LANGSMITH_ENDPOINT
     if config.LANGSMITH_API_KEY:
         os.environ["LANGSMITH_API_KEY"] = config.LANGSMITH_API_KEY
-    if config.LANGSMITH_PROJECT:
+    # Modern LangSmith agent environments and legacy tracing project names
+    # are mutually exclusive destinations. Prefer the explicitly configured
+    # agent address (new AWS-hosted workspace); retain legacy project mode.
+    agent_id = os.getenv("LANGSMITH_AGENT_ID", "").strip()
+    environment = os.getenv("LANGSMITH_AGENT_ENVIRONMENT", "").strip()
+    if agent_id and environment:
+        os.environ.pop("LANGSMITH_PROJECT", None)
+        os.environ.pop("LANGCHAIN_PROJECT", None)
+        os.environ.pop("LANGSMITH_SESSION", None)
+        os.environ.pop("LANGCHAIN_SESSION", None)
+    elif config.LANGSMITH_PROJECT:
         os.environ["LANGSMITH_PROJECT"] = config.LANGSMITH_PROJECT
+    # The SDK caches env reads; Streamlit imports several LangChain modules
+    # before this step and can otherwise retain the previous project value.
+    from langsmith import utils
+    utils.get_env_var.cache_clear()
+    utils.get_tracer_project.cache_clear()
 
 
 def check_langsmith_tracing() -> tuple[bool, str]:
@@ -75,27 +90,30 @@ def check_langsmith_tracing() -> tuple[bool, str]:
         import uuid
         from langsmith import tracing_context
 
-        next(iter(client.list_projects(limit=1)), None)
+        # Read-back of the exact new run also authenticates the credential;
+        # do not require permission to enumerate every legacy project.
+        from langsmith.address import resolve_destination
+        project, address = resolve_destination()
         run_id = uuid.uuid4()
 
         @traceable(name="langsmith_connectivity_check")
         def _ping() -> str:
             return "PlantDesk tracing check — OK"
 
-        with tracing_context(enabled=True, client=client, project_name=config.LANGSMITH_PROJECT):
+        with tracing_context(enabled=True, client=client, project_name=project, address=address):
             _ping(langsmith_extra={"run_id": run_id})
         client.flush()
         # An authenticated read of the precise newly created run is stronger
         # evidence than a successful background queue submission.
-        for attempt in range(4):
+        for attempt in range(6):
             try:
                 run = client.read_run(run_id)
                 if run.outputs:
-                    return True, f"Verified trace {run_id} in project '{config.LANGSMITH_PROJECT}'."
+                    return True, f"Verified trace {run_id} in the selected LangSmith destination."
             except Exception:
-                if attempt == 3:
+                if attempt == 5:
                     raise
-            time.sleep(1)
+            time.sleep(1.5)
         return False, "Test run was submitted but its output has not been confirmed."
 
     except Exception as exc:  # noqa: BLE001 — this is a health check, report anything

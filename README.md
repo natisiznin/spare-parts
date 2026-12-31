@@ -406,7 +406,7 @@ Traces are useful for separating model time from retrieval time, inspecting tool
 python -m plant_assistant.tracing
 ```
 
-The connectivity check uses the configured client to send one test span and reads back that specific run before reporting success. You can also open the selected project in [LangSmith](https://smith.langchain.com/) to see the trace. Tracing can transmit questions, retrieved passages and model output to the observability provider; use only authorized data and review retention/privacy settings before enabling it for non-demo corpora.
+For an AWS-hosted LangSmith agent, set `LANGSMITH_ENDPOINT=https://aws.api.smith.langchain.com`, `LANGSMITH_AGENT_ID=plantdesk`, and `LANGSMITH_AGENT_ENVIRONMENT=local` according to the dashboard setup instructions. The app selects that agent address rather than a legacy project name (the two addressing modes are mutually exclusive). The connectivity check uses the configured client to send one test span and reads back that specific run before reporting success. You can also open the selected project in [LangSmith](https://smith.langchain.com/) to see the trace. Tracing can transmit questions, retrieved passages and model output to the observability provider; use only authorized data and review retention/privacy settings before enabling it for non-demo corpora.
 
 ### Reference QA dataset
 
@@ -443,7 +443,7 @@ The standalone script saves raw answers to `results/redteam_results.json`; `pyth
 
 ### Offline tests
 
-The implementation contains fourteen automated tests in [`test_domain.py`](tests/test_domain.py), [`test_community.py`](tests/test_community.py) and [`test_observability.py`](tests/test_observability.py).
+The implementation contains fifteen automated tests in [`test_domain.py`](tests/test_domain.py), [`test_community.py`](tests/test_community.py) and [`test_observability.py`](tests/test_observability.py).
 
 | Test coverage | Verification |
 | --- | --- |
@@ -456,7 +456,7 @@ The implementation contains fourteen automated tests in [`test_domain.py`](tests
 | Embedded Qdrant hybrid filter | Real local Qdrant retrieval with deterministic mocked embeddings respects the category filter |
 | Current-turn provenance | Old tool sources are not incorrectly attributed to a new turn |
 
-All fourteen offline tests passed during development. The six newer tests validate trace status, exact current-turn evidence, the real guarded evaluation path, provider-outage handling, structured evaluator input, and the compiled LangGraph topology. A separate mocked Streamlit smoke check also exercised app initialization, a query and a new-conversation reset. These tests do not validate external API quotas, production security, or full model answer quality.
+All fifteen offline tests passed during development. The seven newer tests validate trace status, exact current-turn evidence, the real guarded evaluation path, provider-outage handling, structured evaluator input, and the compiled LangGraph topology. A separate mocked Streamlit smoke check also exercised app initialization, a query and a new-conversation reset. These tests do not validate external API quotas, production security, or full model answer quality.
 
 Run:
 

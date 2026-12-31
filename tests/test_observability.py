@@ -1,3 +1,4 @@
+import os
 import unittest
 from unittest.mock import Mock, patch
 
@@ -26,6 +27,19 @@ class ObservabilityTests(unittest.TestCase):
             self.assertEqual(tracing_status(), "LangSmith key missing")
         with patch.multiple(config, LANGSMITH_TRACING="true", LANGSMITH_API_KEY="test"):
             self.assertIn("unverified", tracing_status())
+
+    def test_agent_address_exclusive_with_legacy_project(self):
+        from langsmith.address import resolve_destination
+        from plant_assistant.tracing import enable_tracing
+        from langsmith import utils
+        with patch.dict(os.environ, {"LANGSMITH_AGENT_ID": "plantdesk", "LANGSMITH_AGENT_ENVIRONMENT": "local", "LANGSMITH_PROJECT": "old-project"}, clear=False):
+            enable_tracing()
+            self.assertNotIn("LANGSMITH_PROJECT", os.environ)
+            project, address = resolve_destination()
+            self.assertIsNone(project)
+            self.assertEqual(address["id"], "plantdesk")
+        utils.get_env_var.cache_clear()
+        utils.get_tracer_project.cache_clear()
 
     def test_context_current_turn_exact(self):
         agent = Mock()
