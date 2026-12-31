@@ -1,4 +1,4 @@
-# PlantDesk — Industrial Maintenance & Spare Parts Knowledge Assistant
+# PlantDesk-Industrial Maintenance & Spare Parts Knowledge Assistant
 
 **An agentic retrieval-augmented generation (RAG) application for maintenance planning, spare-parts inventory and industrial policy knowledge.**
 
