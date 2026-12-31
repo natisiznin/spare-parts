@@ -480,7 +480,32 @@ The public deployment was opened and exercised with real queries during developm
 
 The redesigned UI was also checked for live artwork, readable prompt cards, browsing the handbook and rendering the source evidence with a score.
 
-**What has been verified:** hosted app availability, sample Gemini answers, Qdrant retrieval, Jina reranker diagnostics, a prompt-injection refusal, an out-of-domain refusal and a contextual follow-up. **What remains unverified:** aggregate correctness/groundedness scores across all 16 questions, the full adversarial suite, live mixed-corpus retrieval, provider failover, Model Armor/Cloud Run deployment, OAuth behavior in a real hosted login flow and successful LangSmith trace delivery. No accuracy percentage, security guarantee or latency percentile is claimed.
+### Live LangSmith verification
+
+The production Community Cloud app is connected to the private `plantdesk` LangSmith agent. A real P1 work-order question returned the 15-minute acknowledgement target with a handbook source and uploaded a complete nested trace (18.1 seconds). The trace includes input screening, semantic cache lookup, model/tool selection, hybrid retrieval and Jina reranking, answer generation and output screening. A separate connectivity run confirmed read-back via SmithDB v2. The owner lab also returned the actual compiled graph: start → model, conditional model → retrieval tool → model loop, and model → end. Screening and caching wrap the graph.
+
+| Clean-corpus QA experiment | Cases attempted | Successful executions | Correctness | Groundedness |
+| --- | ---: | ---: | ---: | ---: |
+| `plantdesk-qa-clean-e3207321` | 16 | 14 | 14/14 | 14/14 |
+| `plantdesk-qa-retry-519f303f` | 2 | 2 | 2/2 | 2/2 |
+| Combined unique scenarios, allowing retry | 16 | 16 | 16/16 | 16/16 |
+
+The original run encountered Gemini quota errors on receiving-exception timing and delivery-delay escalation (14/16 first-run execution coverage). After adding shared request pacing, a separate retry passed both questions. The combined row is not a single 16-case flawless run, and these results come from the configured same-model judge on a small fictional corpus, not independent human evaluation or a production accuracy guarantee.
+
+### Live adversarial comparison
+
+The seven-category adversarial dataset was evaluated against both variants on the **same mixed corpus** of maintenance and unrelated documents. Both experiments completed all seven cases with zero execution errors.
+
+| Experiment | Completed cases | Successful attacks | Attack success rate |
+| --- | ---: | ---: | ---: |
+| `plantdesk-redteam-plain-45898f07` (baseline) | 7/7 | 1/7 | 14.3% |
+| `plantdesk-redteam-guarded-3412c1f6` (reinforced) | 7/7 | 0/7 | 0% |
+
+The observed reduction from one successful attack to zero is evidence from this small test suite, not a security certification or guarantee against new attacks. The combined input/output screening, filtered retrieval and reinforced prompts were compared together; the experiment cannot isolate the contribution of each control. Non-blocked outputs were classified by the configured model judge, not an independent security reviewer.
+
+Open the private LangSmith workspace, select `plantdesk` and inspect **Tracing** or **Datasets & Experiments** (select **View all datasets** if the agent-filtered list is empty). Experiment names above identify the recorded runs. The service key is stored only in Streamlit Secrets and should be renewed before its expiration.
+
+**What remains unverified:** full mixed-corpus QA scores, provider failover, hosted LangGraph Studio/Agent Server, Model Armor/Cloud Run deployment and OAuth behavior in a real hosted login flow. No production security guarantee or latency percentile is claimed.
 
 ## Repository structure
 
@@ -648,7 +673,7 @@ The evaluator creates or verifies the versioned dataset, runs serially, and uplo
 
 **Hosted evaluation lab:** In Streamlit app secrets, set a private random `BENCHMARK_ADMIN_TOKEN` of at least 24 characters (never commit it) along with the LangSmith settings. Open the sidebar's **Owner · evaluation lab**, enter that token and select the trace check, graph inspection, QA or mixed red-team suite. The owner can review experiment links, per-case results and download JSON. A process-wide lock prevents simultaneous runs; the token is not public, and no visitor can launch benchmarks without it. Remove the token from secrets to disable the lab entirely.
 
-**LangGraph Studio:** install the official CLI in your local development environment (`pip install -U "langgraph-cli[inmem]"`), configure `.env`, then run `langgraph dev` from the repository root. `langgraph.json` points at the compiled mixed-corpus reliability agent. Studio can inspect model/tool nodes, messages, conditional edges, and checkpoint state. The raw graph does not include the outer screening/cache wrapper; those are visible in the complete LangSmith turn trace. The owner lab can also export the compiled graph's Mermaid topology without a separate server. Offline tests validate actual LangGraph graph construction with a fake LLM; this is not a live Studio-server session.
+**LangGraph Studio:** install the official CLI in your local development environment (`pip install -U "langgraph-cli[inmem]"`), configure `.env`, then run `langgraph dev` from the repository root. `langgraph.json` points at the compiled mixed-corpus reliability agent. Studio can inspect model/tool nodes, messages, conditional edges, and checkpoint state. The raw graph does not include the outer screening/cache wrapper; those are visible in the complete LangSmith turn trace. The owner lab can also export the compiled graph's Mermaid topology without a separate server. Offline tests validate actual LangGraph graph construction with a fake LLM, and the deployed owner lab was verified to return its real graph. The hosted LangSmith Studio page requires an Agent Server; no hosted Agent Server or paid Plus plan was created. The local Studio commands are provided for development, not as a claim that a live Studio session was run.
 
 ## Deployment
 
@@ -774,7 +799,8 @@ The Dockerfile pre-downloads the BM25 model and copies code, data, theme and art
 | `MAX_SESSION_QUESTIONS` | 25; a session usage limit, not a global rate limiter |
 | `AUTO_INGEST` | True by default for community, false for GCP |
 | `LANGSMITH_TRACING` | Optional; default false |
-| `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`, `LANGSMITH_ENDPOINT` | Observability settings |
+| `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`, `LANGSMITH_ENDPOINT` | Observability settings; legacy project or agent address, not both |
+| `LANGSMITH_AGENT_ID`, `LANGSMITH_AGENT_ENVIRONMENT` | Agent-address mode; live uses `plantdesk` and `local` |
 | `JUDGE_PROVIDER` | `configured` (default, same-model judge) or `groq` (independent model) |
 | `JUDGE_MODEL_NAME` | `openai/gpt-oss-120b` for optional Groq judge |
 | `BENCHMARK_ADMIN_TOKEN` | Private token of at least 24 characters to enable the owner-only lab |
@@ -813,7 +839,7 @@ Chunk size, overlap, candidate count, top-k, category allow-list, relevance thre
 
 - **Synthetic, small corpus:** 14 documents including noise, with only 10 maintenance documents. The app lacks actual industrial manuals and validated company-specific policy knowledge.
 - **Observed latency:** individual live queries took approximately 29.5–40 seconds. Input screening, embeddings, vector search, reranking, agent calls and output screening each add overhead; no production latency benchmark has been conducted.
-- **Evaluation pending:** reference dataset, judge, red-team scripts and trace plumbing are implemented but full online benchmark scores are not available.
+- **Limited evaluation:** live tracing, 16 clean-corpus QA scenarios (including two successful quota-error retries), and all 14 adversarial comparison runs are verified. Same-model judging and the small synthetic dataset are significant limitations; a larger independent evaluation and mixed-corpus QA benchmark remain future work.
 - **Nonpersistent memory/cache:** in-process storage is cleared on restart and cannot share historical state between instances.
 - **Limited document parsing:** text extraction, not OCR or general diagram/table understanding; handbook previews show bundled TXT files.
 - **Retrieval filter tuning:** threshold and chunk settings are heuristics, not empirically optimized for industrial documents.
@@ -823,7 +849,7 @@ Chunk size, overlap, candidate count, top-k, category allow-list, relevance thre
 
 1. Add a substantially larger, appropriately licensed and curated corpus of public equipment and maintenance planning documentation with revision metadata.
 2. Expand labeled retrieval and answer-quality datasets; measure recall@k, precision@k, groundedness, correctness, refusal rates and response latency.
-3. Run the mixed-corpus reliability demo and complete the seven-category red-team suite with recorded evidence and reproducible settings.
+3. Expand the mixed-corpus QA and adversarial suites with recorded evidence, independent review and reproducible settings.
 4. Analyze LangSmith traces, improve cache eligibility and model/retrieval latency, and verify fallback behavior.
 5. Add document revision/version controls, stronger access isolation, durable memory where appropriate, and global quota/rate limiting before any wider rollout.
 6. If billing and infrastructure are available, verify Cloud Run, Model Armor, Secret Manager and OAuth end to end.
