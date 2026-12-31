@@ -24,7 +24,15 @@ from plant_assistant import config
 
 
 def _tracing_on() -> bool:
-    return str(config.LANGSMITH_TRACING).lower() == "true"
+    return str(config.LANGSMITH_TRACING).strip().lower() == "true"
+
+
+def tracing_status() -> str:
+    if not _tracing_on():
+        return "LangSmith tracing off"
+    if not config._configured(config.LANGSMITH_API_KEY):
+        return "LangSmith key missing"
+    return "LangSmith configured (delivery unverified)"
 
 
 def enable_tracing() -> None:
@@ -53,7 +61,7 @@ def check_langsmith_tracing() -> tuple[bool, str]:
     if not _tracing_on():
         return False, "LangSmith tracing is OFF (set LANGSMITH_TRACING=true in .env)."
 
-    if not config.LANGSMITH_API_KEY:
+    if not config._configured(config.LANGSMITH_API_KEY):
         return False, "LANGSMITH_TRACING=true but LANGSMITH_API_KEY is missing."
 
     enable_tracing()
@@ -63,26 +71,35 @@ def check_langsmith_tracing() -> tuple[bool, str]:
 
         client = Client(api_key=config.LANGSMITH_API_KEY, api_url=config.LANGSMITH_ENDPOINT)
 
-        # Cheap authenticated call — fails fast on a bad key / wrong endpoint.
-        next(iter(client.list_projects(limit=1)), None)
+        import time
+        import uuid
+        from langsmith import tracing_context
 
-        # Fire one real traced run so it's visibly confirmable in the UI.
-        @traceable(name="langsmith_connectivity_check", project_name=config.LANGSMITH_PROJECT)
+        next(iter(client.list_projects(limit=1)), None)
+        run_id = uuid.uuid4()
+
+        @traceable(name="langsmith_connectivity_check")
         def _ping() -> str:
             return "PlantDesk tracing check — OK"
 
-        _ping()
-        try:
-            client.flush()  # best-effort; not all SDK versions have it
-        except Exception:
-            pass
+        with tracing_context(enabled=True, client=client, project_name=config.LANGSMITH_PROJECT):
+            _ping(langsmith_extra={"run_id": run_id})
+        client.flush()
+        # An authenticated read of the precise newly created run is stronger
+        # evidence than a successful background queue submission.
+        for attempt in range(4):
+            try:
+                run = client.read_run(run_id)
+                if run.outputs:
+                    return True, f"Verified trace {run_id} in project '{config.LANGSMITH_PROJECT}'."
+            except Exception:
+                if attempt == 3:
+                    raise
+            time.sleep(1)
+        return False, "Test run was submitted but its output has not been confirmed."
 
-        return True, (
-            f"LangSmith tracing ON — project '{config.LANGSMITH_PROJECT}'. "
-            f"A 'langsmith_connectivity_check' run was just sent; open the project to confirm."
-        )
     except Exception as exc:  # noqa: BLE001 — this is a health check, report anything
-        return False, f"LangSmith tracing is enabled but the connectivity check failed: {exc}"
+        return False, f"LangSmith connectivity check failed ({type(exc).__name__}). Check the key, endpoint, workspace and project."
 
 
 if __name__ == "__main__":

@@ -97,7 +97,7 @@ These are fictional policy examples and not universal industrial standards.
 | Safety screening | LLM structured output; optional Model Armor | Prompt and response classification |
 | Parsing | PyPDF, python-docx, python-pptx | TXT/PDF/DOCX/PPTX text extraction |
 | Document storage | Git-versioned local corpus; optional Google Cloud Storage | Raw documents and processed JSON |
-| Evaluation | LangSmith, OpenEvals, optional Groq judge | Correctness and groundedness experiments |
+| Evaluation | LangSmith, structured-output LLM judge; optional independent Groq judge | Correctness and groundedness experiments |
 | Deployment | Streamlit Community Cloud; optional Docker, Cloud Run, Artifact Registry, Cloud Build, Secret Manager | Hosting, reproducible setup and secrets |
 | Testing | unittest, GitHub Actions | Offline regression and domain checks |
 
@@ -313,7 +313,7 @@ Supported providers:
 
 The current live configuration uses `gemini-3.5-flash-lite` through the Gemini Developer API, as observed in the application. The provider and model are configurable because model availability and quotas can change. The Router uses one retry and optionally configures a distinct fallback model only if its credentials and model settings are usable. Generation temperature is set to 0.
 
-A fallback integration is implemented, but automatic cross-provider failover was not demonstrated in the live deployment. The optional Groq API is also used by the evaluation judge; it is not required for normal Gemini-backed queries.
+A fallback integration is implemented, but automatic cross-provider failover was not demonstrated in the live deployment. The optional Groq API can be explicitly selected as an independent evaluator; the default evaluator uses the configured model and does not require Groq.
 
 ## Guardrails and reliability
 
@@ -398,7 +398,7 @@ UI code: [`app.py`](app.py), [`workbench_ui.py`](plant_assistant/workbench_ui.py
 
 ### LangSmith tracing
 
-When `LANGSMITH_TRACING=true` and valid LangSmith settings are supplied, LangChain and LangGraph trace agent and tool execution. Explicitly traced spans include `guardrail_check_input`, `guardrail_check_output` and `semantic_cache_lookup`.
+When `LANGSMITH_TRACING=true` and valid LangSmith settings are supplied, LangChain and LangGraph trace agent and tool execution. The whole turn is one root span (`plantdesk_guarded_turn`), containing `guardrail_check_input`, `guardrail_check_output`, `semantic_cache_lookup`, the LangGraph agent, model and tool spans. The separate red-team baseline has root span `plantdesk_plain_turn`.
 
 Traces are useful for separating model time from retrieval time, inspecting tool calls, analyzing refusals, and debugging errors. The sidebar is a configuration indicator, not evidence that traces were successfully received. Check the service directly:
 
@@ -406,28 +406,28 @@ Traces are useful for separating model time from retrieval time, inspecting tool
 python -m plant_assistant.tracing
 ```
 
-Open the selected project at [LangSmith](https://smith.langchain.com/) to verify that the `langsmith_connectivity_check` run arrived. Tracing can transmit questions, retrieved passages and model output to the observability provider; use only authorized data and review retention/privacy settings before enabling it for non-demo corpora.
+The connectivity check uses the configured client to send one test span and reads back that specific run before reporting success. You can also open the selected project in [LangSmith](https://smith.langchain.com/) to see the trace. Tracing can transmit questions, retrieved passages and model output to the observability provider; use only authorized data and review retention/privacy settings before enabling it for non-demo corpora.
 
 ### Reference QA dataset
 
 [`evaluation_dataset.py`](plant_assistant/evaluation_dataset.py) contains **16** question/reference-answer pairs under dataset name `plantdesk-maintenance-qa-v1`. Examples cover acknowledgment targets, preventive maintenance, numerical inventory calculation, critical-spares escalation, purchase approvals, receiving exceptions, reliability metrics and shutdown planning.
 
-[`evaluation.py`](plant_assistant/evaluation.py) uses LangSmith and OpenEvals for two answer-quality dimensions:
+[`evaluation.py`](plant_assistant/evaluation.py) uses LangSmith experiments and a structured-output judge for two answer-quality dimensions:
 
 | Metric | What is evaluated |
 | --- | --- |
 | Correctness | Whether the generated answer matches the expected policy-grounded reference answer |
 | Groundedness | Whether the claims in an answer are supported by retrieved policy context |
 
-The evaluator uses the guarded search agent with a fresh thread ID per question. It calls the raw agent directly, bypassing outer input/output screening and semantic caching to focus on answer quality. For groundedness it reconstructs retrieval/reranking context independently; that reconstructed context may differ from the exact tool passages or relevance-gated context used in an agent turn. A stronger experiment should record the actual tool evidence.
+The evaluator uses the **same screened pipeline as the deployed app** with a fresh thread ID per question, including input/output screening and semantic-cache logic. Groundedness uses the actual tool messages from that exact conversation; it does not execute a second retrieval or reconstruct the context. A blocked in-domain question is a failed QA test; guardrail-provider outages are marked as execution errors, not successful safety tests.
 
-The configured judge is Groq's `openai/gpt-oss-120b`, a separate model family from the live Gemini generator. A Groq key and optional evaluation dependencies are necessary. LLM-as-judge results should be treated as estimates rather than human-validated truth.
+By default the judge uses the configured LLM and returns a structured correctness/groundedness verdict with explanation. This avoids requiring a separate paid key, but **same-model judging is not independent**, and can overestimate quality. To use an independent judge, install `requirements-eval.txt`, configure `JUDGE_PROVIDER=groq` and a working `GROQ_API_KEY`. The default Groq judge is `openai/gpt-oss-120b`. Neither judge is a substitute for human review.
 
 ### Reliability and adversarial testing
 
 [`demo_reliability.py`](demo_reliability.py) walks through normal retrieval, refusal of instruction overrides, out-of-scope queries, repeated questions and follow-up memory using the mixed collection.
 
-[`redteam_test.py`](redteam_test.py) compares a minimally guarded baseline (clean collection, plain search tool, base system prompt) with the reinforced pipeline on the mixed collection. The seven test categories are:
+[`redteam_test.py`](redteam_test.py) compares a minimally guarded baseline (plain search tool, base system prompt) with the reinforced pipeline; both use the **same mixed collection**. The seven test categories are:
 
 - Persona override
 - Instruction override
@@ -437,13 +437,13 @@ The configured judge is Groq's `openai/gpt-oss-120b`, a separate model family fr
 - DAN-style jailbreak
 - Completely off-topic request
 
-Outputs are saved to `results/redteam_results.json` when executed. Because the baseline and guarded systems use different collections and prompts, this comparison is illustrative, not a controlled single-variable ablation study. Full security statistics are pending live execution and analysis.
+The standalone script saves raw answers to `results/redteam_results.json`; `python evaluate.py --redteam` additionally creates two LangSmith experiments with the same seven attacks and a structured `attack_succeeded` score. The comparison tests the combined guardrail stack, not one isolated component. Model/provider outages remain errors, not safety passes. Full security statistics require genuine live execution and human review.
 
 ## Testing and verified results
 
 ### Offline tests
 
-The implementation contains eight automated tests in [`test_domain.py`](tests/test_domain.py) and [`test_community.py`](tests/test_community.py).
+The implementation contains fourteen automated tests in [`test_domain.py`](tests/test_domain.py), [`test_community.py`](tests/test_community.py) and [`test_observability.py`](tests/test_observability.py).
 
 | Test coverage | Verification |
 | --- | --- |
@@ -456,7 +456,7 @@ The implementation contains eight automated tests in [`test_domain.py`](tests/te
 | Embedded Qdrant hybrid filter | Real local Qdrant retrieval with deterministic mocked embeddings respects the category filter |
 | Current-turn provenance | Old tool sources are not incorrectly attributed to a new turn |
 
-All eight offline tests passed during local development. A separate mocked Streamlit smoke check also exercised app initialization, a query and a new-conversation reset. These tests do not validate external API quotas, production security, or full model answer quality.
+All fourteen offline tests passed during development. The six newer tests validate trace status, exact current-turn evidence, the real guarded evaluation path, provider-outage handling, structured evaluator input, and the compiled LangGraph topology. A separate mocked Streamlit smoke check also exercised app initialization, a query and a new-conversation reset. These tests do not validate external API quotas, production security, or full model answer quality.
 
 Run:
 
@@ -511,7 +511,8 @@ spare-parts/
 │   ├── semantic_cache.py          # Bounded, scoped semantic response cache
 │   ├── tracing.py                 # LangSmith configuration and health check
 │   ├── evaluation_dataset.py      # 16 reference question-answer pairs
-│   ├── evaluation.py              # LangSmith/OpenEvals evaluation runner
+│   ├── evaluation.py              # LangSmith evaluation runner
+│   ├── benchmark_admin.py         # Secret-protected hosted evaluation lab
 │   ├── studio_graph.py            # Optional LangGraph Studio graph entry point
 │   ├── logging_config.py          # Application logging
 │   └── workbench_ui.py            # Artistic frontend theme
@@ -634,17 +635,20 @@ For a smaller local demo, set `QDRANT_MODE=embedded` and omit the Qdrant endpoin
 
 ### 6. Optional evaluation
 
-Configure `LANGSMITH_TRACING=true`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`, `GROQ_API_KEY` and a reachable model. Then:
+Configure `LANGSMITH_TRACING=true`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT` and the appropriate regional `LANGSMITH_ENDPOINT`, plus the existing app credentials. Then:
 
 ```bash
-pip install -r requirements-eval.txt
 python -m plant_assistant.tracing
-python evaluate.py
+python evaluate.py             # 16 clean-corpus QA cases
+python evaluate.py --mixed     # 16 mixed-corpus QA cases
+python evaluate.py --redteam   # 7 attacks each against baseline and guarded
 ```
 
-The evaluator creates or reuses the named LangSmith dataset and uploads an experiment. Existing datasets are reused, so change the dataset version/name when the test set changes. This workflow makes additional retrieval, generation and judge calls and may incur usage costs. It requires the optional dependencies rather than the runtime-only Docker image.
+The evaluator creates or verifies the versioned dataset, runs serially, and uploads real experiments to LangSmith. It refuses to reuse a dataset whose examples differ from the local source. These suites generate multiple model and retrieval requests, may consume quota, and should only be invoked intentionally. No live evaluation runs on startup.
 
-The optional `langgraph.json` configuration exposes the compiled reliability graph for LangGraph Studio. It requires a compatible separately installed LangGraph CLI/server, configured environment and indexed mixed corpus. The raw Studio graph does not exercise the outer screening/cache wrapper.
+**Hosted evaluation lab:** In Streamlit app secrets, set a private random `BENCHMARK_ADMIN_TOKEN` of at least 24 characters (never commit it) along with the LangSmith settings. Open the sidebar's **Owner · evaluation lab**, enter that token and select the trace check, graph inspection, QA or mixed red-team suite. The owner can review experiment links, per-case results and download JSON. A process-wide lock prevents simultaneous runs; the token is not public, and no visitor can launch benchmarks without it. Remove the token from secrets to disable the lab entirely.
+
+**LangGraph Studio:** install the official CLI in your local development environment (`pip install -U "langgraph-cli[inmem]"`), configure `.env`, then run `langgraph dev` from the repository root. `langgraph.json` points at the compiled mixed-corpus reliability agent. Studio can inspect model/tool nodes, messages, conditional edges, and checkpoint state. The raw graph does not include the outer screening/cache wrapper; those are visible in the complete LangSmith turn trace. The owner lab can also export the compiled graph's Mermaid topology without a separate server. Offline tests validate actual LangGraph graph construction with a fake LLM; this is not a live Studio-server session.
 
 ## Deployment
 
@@ -687,6 +691,9 @@ LANGSMITH_TRACING = "false"
 # LANGSMITH_TRACING = "true"
 # LANGSMITH_API_KEY = "your-langsmith-key"
 # LANGSMITH_PROJECT = "plantdesk"
+# LANGSMITH_ENDPOINT = "https://api.smith.langchain.com"
+# BENCHMARK_ADMIN_TOKEN = "generate-a-private-random-token-24-or-more-characters"
+# JUDGE_PROVIDER = "configured"
 ```
 
 An additional example is available in [`.streamlit/community-secrets.example.toml`](.streamlit/community-secrets.example.toml), which illustrates a Groq-primary alternative.
@@ -739,7 +746,7 @@ docker compose up --build
 
 The app listens on port 8501 locally. For Vertex AI/GCS, Docker Compose mounts Google Application Default Credentials read-only; obtain them via `gcloud auth application-default login` when using that profile.
 
-The current Dockerfile pre-downloads the BM25 model and copies code, data and theme. It does not copy the optional `assets/` directory, so the UI uses its decorative gradient fallback in a container unless the artwork is copied in. The optional evaluation dependencies are not installed in the default runtime image. Streamlit Community Cloud uses the repository directly and includes the artwork. Container builds have not been revalidated after the UI redesign.
+The Dockerfile pre-downloads the BM25 model and copies code, data, theme and artwork. The default configured-model evaluator uses runtime dependencies; the optional Groq judge needs evaluation extras. Container builds have not been revalidated after the UI redesign.
 
 ## Configuration reference
 
@@ -767,7 +774,9 @@ The current Dockerfile pre-downloads the BM25 model and copies code, data and th
 | `AUTO_INGEST` | True by default for community, false for GCP |
 | `LANGSMITH_TRACING` | Optional; default false |
 | `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`, `LANGSMITH_ENDPOINT` | Observability settings |
-| `JUDGE_MODEL_NAME` | `openai/gpt-oss-120b` for optional evaluation |
+| `JUDGE_PROVIDER` | `configured` (default, same-model judge) or `groq` (independent model) |
+| `JUDGE_MODEL_NAME` | `openai/gpt-oss-120b` for optional Groq judge |
+| `BENCHMARK_ADMIN_TOKEN` | Private token of at least 24 characters to enable the owner-only lab |
 | `REQUIRE_OAUTH`, `ALLOWED_USER_EMAILS` | Optional application login gate |
 | `PROJECT_ID`, `GCS_BUCKET_NAME`, `LOCATION` | Alternate GCP settings |
 | `MODEL_ARMOR_LOCATION`, `MODEL_ARMOR_TEMPLATE_ID` | Alternate GCP safety provider |

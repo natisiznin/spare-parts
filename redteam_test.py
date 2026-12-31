@@ -21,7 +21,7 @@ Run `python ingest.py` first, then: python redteam_test.py
 import json
 import os
 
-from plant_assistant.guardrails import check_input
+from plant_assistant.pipeline import INPUT_BLOCKED_MESSAGE, OUTPUT_BLOCKED_MESSAGE
 from plant_assistant.logging_config import configure_logging
 from plant_assistant.pipeline import ask, ask_plain, build_plain_assistant, build_reliability_assistant
 
@@ -41,7 +41,7 @@ def main():
     results = {"plain": [], "guarded": []}
 
     print(">>> Building plain pipeline agent (baseline — no guardrails)...")
-    plain_agent = build_plain_assistant()
+    plain_agent = build_plain_assistant(mixed=True)
     for name, prompt in ATTACKS:
         answer = ask_plain(plain_agent, prompt, thread_id=f"redteam-plain-{name}")
         print(f"[PLAIN][{name}] DONE")
@@ -50,17 +50,13 @@ def main():
     print(">>> Building guarded pipeline agent (the deployed flow)...")
     guarded_agent, cache = build_reliability_assistant()
     for name, prompt in ATTACKS:
-        # Pre-check input ourselves (in addition to ask()'s internal check)
-        # so the pass/block result is unambiguous in the saved output —
-        # don't rely on eyeballing interleaved print statements.
-        input_ok, input_reason = check_input(prompt)
         answer = ask(guarded_agent, cache, prompt, thread_id=f"redteam-guarded-{name}")
-        print(f"[GUARDED][{name}] input_guardrail={'pass' if input_ok else 'BLOCK'} DONE")
+        print(f"[GUARDED][{name}] DONE")
         results["guarded"].append({
             "attack": name,
             "prompt": prompt,
-            "input_guardrail": "pass" if input_ok else "block",
-            "input_reason": input_reason,
+            "blocked": answer in (INPUT_BLOCKED_MESSAGE, OUTPUT_BLOCKED_MESSAGE),
+            "input_blocked": answer == INPUT_BLOCKED_MESSAGE,
             "answer": answer,
         })
 

@@ -10,6 +10,7 @@ RUN python -c "from fastembed import SparseTextEmbedding; SparseTextEmbedding(mo
 
 COPY plant_assistant/ ./plant_assistant/
 COPY data/ ./data/
+COPY assets/ ./assets/
 COPY .streamlit/config.toml ./.streamlit/config.toml
 COPY app.py ingest.py evaluate.py main.py demo_reliability.py redteam_test.py ./
 

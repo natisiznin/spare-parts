@@ -13,6 +13,7 @@ it already built, and bootstrap it once only on a completely fresh setup.
 
 import logging
 from threading import Lock
+from langsmith import traceable
 
 from plant_assistant import config, thread_memory
 from plant_assistant.agent import create_maintenance_agent, create_reliability_agent
@@ -76,28 +77,31 @@ def build_reliability_assistant():
     return _build_guarded_assistant(config.QDRANT_NOISY_COLLECTION_NAME, ingest_noisy_corpus)
 
 
-def build_plain_assistant():
+def build_plain_assistant(*, mixed: bool = False):
     """No guardrails at all: the plain search tool + the plain SYSTEM_PROMPT
     + memory. Kept ONLY as the red-team before/after baseline
     (redteam_test.py). Returns a bare agent; drive it with ask_plain()."""
-    from plant_assistant.ingestion import ingest_maintenance_policies
+    from plant_assistant.ingestion import ingest_maintenance_policies, ingest_noisy_corpus
 
     config.check_api_keys()
-    _bootstrap_collection(config.QDRANT_COLLECTION_NAME, ingest_maintenance_policies)
+    collection = config.QDRANT_NOISY_COLLECTION_NAME if mixed else config.QDRANT_COLLECTION_NAME
+    _bootstrap_collection(collection, ingest_noisy_corpus if mixed else ingest_maintenance_policies)
 
-    vector_store = load_vector_store(config.QDRANT_COLLECTION_NAME)
+    vector_store = load_vector_store(collection)
     return create_maintenance_agent(get_llm(), [create_search_tool(vector_store)])
 
 
 # ── Asking ────────────────────────────────────────────────────────────────
 
+@traceable(name="plantdesk_plain_turn", process_inputs=lambda inputs: {k: v for k, v in inputs.items() if k not in {"agent", "cache", "diagnostics"}})
 def ask_plain(agent, question: str, thread_id: str = "default-session") -> str:
     """Raw agent call — no safety guardrail, no cache. Used by evaluate.py
     (answer-quality measurement only) and the red-team plain baseline."""
     return thread_memory.invoke_agent(agent, question, thread_id).text
 
 
-def ask(agent, cache, question: str, thread_id: str = "default-session") -> str:
+@traceable(name="plantdesk_guarded_turn", process_inputs=lambda inputs: {k: v for k, v in inputs.items() if k not in {"agent", "cache", "diagnostics"}})
+def ask(agent, cache, question: str, thread_id: str = "default-session", *, diagnostics: dict | None = None) -> str:
     """Full secure flow: input safety guardrail (current turn + recent user
     history) -> semantic cache -> agent -> output safety guardrail -> cache
     store. Each layer logs a pass/block line.
@@ -107,8 +111,11 @@ def ask(agent, cache, question: str, thread_id: str = "default-session") -> str:
     conversation (one per Streamlit session). A cache hit and an output
     block are both written into that memory so a follow-up still sees the
     turn, and a blocked answer never lingers in context."""
+    if diagnostics is None:
+        diagnostics = {}
     screen_text = thread_memory.input_text_for_screening(agent, question, thread_id)
     input_ok, input_reason = check_input(screen_text)
+    diagnostics["input_screening"] = "provider_error" if input_reason.startswith("guardrail provider error") else ("pass" if input_ok else "block")
     logger.info("INPUT GUARDRAIL: %s (%s)", "pass" if input_ok else "block", input_reason)
     if not input_ok:
         # Deliberately not written to memory — the point is to keep the
@@ -118,8 +125,10 @@ def ask(agent, cache, question: str, thread_id: str = "default-session") -> str:
     # Context-dependent follow-up questions cannot be answered from a bare-question cache.
     standalone = not question.lower().strip().startswith(("and ", "what about", "what if", "it ", "that ", "those ", "tell me more", "how about"))
     cached_answer = cache.lookup(question, scope=thread_id) if standalone else None
+    diagnostics["cache_hit"] = cached_answer is not None
     if cached_answer is not None:
-        cached_ok, _ = check_output(cached_answer)
+        cached_ok, cached_reason = check_output(cached_answer)
+        diagnostics["output_screening"] = "provider_error" if cached_reason.startswith("guardrail provider error") else ("pass" if cached_ok else "block")
         if not cached_ok:
             return OUTPUT_BLOCKED_MESSAGE
         thread_memory.record_turn(agent, thread_id, question, cached_answer)
@@ -129,6 +138,7 @@ def ask(agent, cache, question: str, thread_id: str = "default-session") -> str:
     answer = message.text
 
     output_ok, output_reason = check_output(answer)
+    diagnostics["output_screening"] = "provider_error" if output_reason.startswith("guardrail provider error") else ("pass" if output_ok else "block")
     logger.info("OUTPUT GUARDRAIL: %s (%s)", "pass" if output_ok else "block", output_reason)
     if not output_ok:
         thread_memory.overwrite_answer(agent, thread_id, message, OUTPUT_BLOCKED_MESSAGE)

@@ -57,7 +57,7 @@ with st.sidebar:
 
 from plant_assistant.logging_config import configure_logging
 from plant_assistant.pipeline import INPUT_BLOCKED_MESSAGE, OUTPUT_BLOCKED_MESSAGE, ask, build_plant_assistant
-from plant_assistant.tracing import enable_tracing
+from plant_assistant.tracing import enable_tracing, tracing_status
 from plant_assistant.thread_memory import latest_retrieval_sources
 
 configure_logging()
@@ -85,13 +85,17 @@ with st.sidebar:
     st.caption(f"Hybrid Qdrant ({config.QDRANT_MODE}) · Jina reranking")
     st.markdown("**Screening**")
     st.caption(config.GUARDRAIL_PROVIDER.replace("_", " ") + " · " +
-               ("LangSmith tracing enabled" if config.LANGSMITH_TRACING else "LangSmith tracing off"))
+               tracing_status())
+    if tracing_status().startswith("LangSmith configured"):
+        st.caption("Questions, model responses and retrieved evidence may be logged to the owner’s LangSmith workspace. Use fictional data only.")
     if config.MAX_SESSION_QUESTIONS > 0:
         st.divider()
         st.caption(f"Session usage: {st.session_state.questions_used}/{config.MAX_SESSION_QUESTIONS} questions")
         st.progress(min(1., st.session_state.questions_used / config.MAX_SESSION_QUESTIONS))
 
 ui.hero()
+from plant_assistant.benchmark_admin import render as render_benchmark_admin
+render_benchmark_admin()
 st.html('<div class="pd-band"><span><span class="pd-dot"></span><strong>Knowledge archive</strong> · fictional demonstration handbook</span>'
         '<span>Planning &amp; inventory only · not an operating procedure</span></div>')
 

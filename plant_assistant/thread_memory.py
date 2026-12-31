@@ -113,24 +113,31 @@ def input_text_for_screening(agent, question: str, thread_id: str) -> str:
     return "\n".join([*prior, question])
 
 
+def latest_retrieval_context(agent, thread_id: str) -> list[str]:
+    """Exact tool outputs for this turn, including NOT_FOUND; no extra retrieval."""
+    state = agent.get_state(thread_config(thread_id))
+    messages = (getattr(state, "values", None) or {}).get("messages", [])
+    outputs = []
+    for message in reversed(messages):
+        if getattr(message, "type", None) == "human":
+            break
+        if getattr(message, "type", None) == "tool" and getattr(message, "name", None) == "search_maintenance_policy":
+            if isinstance(message.content, str):
+                outputs.append(message.content)
+    return list(reversed(outputs))
+
+
 def latest_retrieval_sources(agent, thread_id: str) -> list[dict]:
     """Show actual tool evidence for the current turn, never invented citations."""
     import re
     try:
-        state = agent.get_state(thread_config(thread_id))
-        messages = (getattr(state, "values", None) or {}).get("messages", [])
+        outputs = latest_retrieval_context(agent, thread_id)
     except Exception:
+        logger.debug("Unable to read evidence", exc_info=True)
         return []
     sources = {}
-    # Only inspect tool outputs after the most recent user message.
-    for message in reversed(messages):
-        if getattr(message, "type", None) == "human":
-            break
-        if getattr(message, "type", None) != "tool" or getattr(message, "name", None) != "search_maintenance_policy":
-            continue
-        if not isinstance(message.content, str):
-            continue
-        for match in re.finditer(r"\[Source: ([^\]\n]+)\] \(relevance: ([0-9.]+)\)", message.content):
+    for output in outputs:
+        for match in re.finditer(r"\[Source: ([^\]\n]+)\] \(relevance: ([0-9.]+)\)", output):
             name, score = match.group(1), float(match.group(2))
             if name not in sources or sources[name]["score"] < score:
                 sources[name] = {"name": name, "score": score}
